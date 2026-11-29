@@ -50,6 +50,8 @@ const nl: Catalog = {
     forbidden: "U hebt hier geen toegang toe.",
     accessDeniedTitle: "Toegang geweigerd",
     notFound: "We konden niet vinden wat u zocht.",
+    pageNotFoundTitle: "Pagina niet gevonden",
+    backToApp: "Naar Ask4Mo",
     validationError: "Controleer de gegevens en probeer het opnieuw.",
     conflict: "Dit wordt al verwerkt. Wacht even en probeer het opnieuw.",
     retry: "Opnieuw proberen",

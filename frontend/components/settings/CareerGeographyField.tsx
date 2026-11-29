@@ -40,7 +40,7 @@ export function CareerGeographyField({
         value={value}
         disabled={disabled}
         onChange={(e) => onChange(e.target.value as CareerGeography)}
-        className="min-h-[44px] w-full max-w-xs rounded-lg border border-border bg-surface px-2 text-sm"
+        className="min-h-[44px] w-full max-w-xs rounded-lg border border-border-strong bg-surface px-2 text-sm"
       >
         {CAREER_GEOGRAPHIES.map((code) => (
           <option key={code || "unspecified"} value={code}>{t(labelKey(code))}</option>

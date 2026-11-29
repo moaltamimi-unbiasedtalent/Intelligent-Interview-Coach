@@ -40,7 +40,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           {t("common.skipToContent")}
         </a>
         <header className="border-b border-border bg-surface">
-          <div className="mx-auto flex max-w-content items-center justify-between gap-4 px-5 py-3">
+          <div className="mx-auto flex max-w-content items-center justify-between gap-3 px-4 py-3 sm:px-5">
             <Logo href="/onboarding" />
             <div className="flex items-center gap-2">
               <LanguageMenu />
@@ -63,10 +63,12 @@ export function AppShell({ children }: { children: ReactNode }) {
       >
         {t("common.skipToContent")}
       </a>
-      <header className="sticky top-0 z-20 px-3 pt-3 sm:px-4">
-        <div className="mx-auto flex max-w-content items-center gap-4 rounded-2xl border border-border bg-surface/90 px-5 py-3 shadow-sm backdrop-blur-xl">
+      <header className="sticky top-0 z-20 px-2 pt-2 sm:px-3 sm:pt-3 md:px-4">
+        {/* `flex-wrap` + `min-w-0` are a reflow safety net: at 320px (or 200% text zoom) the
+            controls may take a second line instead of pushing the page sideways (WCAG 1.4.10). */}
+        <div className="mx-auto flex min-w-0 max-w-content flex-wrap items-center gap-x-2 gap-y-1 rounded-2xl border border-border bg-surface/90 px-2.5 py-2 shadow-sm backdrop-blur-xl sm:gap-x-4 sm:px-5 sm:py-3">
           <Brand />
-          <div className="ml-auto flex items-center gap-2 sm:gap-3">
+          <div className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-1.5 sm:gap-2 md:gap-3">
             <PrimaryNavigation />
             {/* Supporting destinations (Sources, Review & Diagnostics) — available on
                 desktop and mobile without crowding the primary nav / bottom bar. */}

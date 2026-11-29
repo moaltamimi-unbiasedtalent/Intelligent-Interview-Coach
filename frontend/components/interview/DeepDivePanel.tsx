@@ -59,7 +59,7 @@ export function DeepDivePanel({ ctrl, modes }: { ctrl: InterviewController; mode
               value={mode}
               onChange={(e) => setMode(e.target.value)}
               disabled={Boolean(busy)}
-              className="min-h-[40px] rounded border border-border bg-surface px-2 text-sm"
+              className="min-h-[40px] min-w-0 max-w-full rounded border border-border-strong bg-surface px-2 text-sm"
             >
               {modes.map((m) => <option key={m} value={m}>{labelFor(m)}</option>)}
             </select>

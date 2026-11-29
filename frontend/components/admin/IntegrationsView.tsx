@@ -58,7 +58,7 @@ function Body() {
                   {loaded.data.items.map((i) => {
                     const cell = "py-1 pr-4 max-md:flex max-md:justify-between max-md:gap-3 max-md:py-1.5 max-md:pr-0 max-md:before:shrink-0 max-md:before:text-xs max-md:before:text-muted max-md:before:content-[attr(data-label)]";
                     return (
-                      <tr key={i.code} role="row" className="border-t border-default max-md:block max-md:rounded-lg max-md:border max-md:border-border max-md:px-3 max-md:py-2">
+                      <tr key={i.code} role="row" className="border-t border-border max-md:block max-md:rounded-lg max-md:border max-md:border-border max-md:px-3 max-md:py-2">
                         <th role="rowheader" scope="row" className="py-1 pr-4 text-left font-medium max-md:block max-md:pr-0">
                           <Link href={`/admin/integrations/${i.code}`} className="inline-flex min-h-[44px] items-center underline underline-offset-2">{i.name}</Link>
                         </th>

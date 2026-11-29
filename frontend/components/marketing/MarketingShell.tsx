@@ -125,7 +125,7 @@ function MarketingHeader() {
             <button
               ref={toggleRef}
               type="button"
-              className="inline-flex h-9 items-center rounded-md border border-border px-3 text-sm font-medium text-foreground hover:bg-surface-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent lg:hidden"
+              className="inline-flex h-9 items-center rounded-md border border-border-strong px-3 text-sm font-medium text-foreground hover:bg-surface-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent lg:hidden"
               aria-label={t("v4nav.menuLabel")}
               aria-expanded={open}
               aria-controls="marketing-mobile-menu"

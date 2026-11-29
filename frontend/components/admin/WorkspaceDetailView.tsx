@@ -77,7 +77,7 @@ function Detail({ d, reload }: { d: AdminWorkspaceDetail; reload: () => void }) 
             </thead>
             <tbody>
               {d.members.map((m) => (
-                <tr key={m.user_id} className="border-t border-default">
+                <tr key={m.user_id} className="border-t border-border">
                   <th scope="row" className="py-1 pr-4 text-left font-medium [overflow-wrap:anywhere]">
                     <Link href={`/admin/users/${m.user_id}`} className="underline underline-offset-2">{m.email ?? `Account ${m.user_id}`}</Link>
                   </th>

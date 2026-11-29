@@ -89,7 +89,7 @@ function Body() {
                     <thead><tr className="text-xs text-muted">{["Language", "Product-authorized", "STT provider", "TTS provider", "Selected", "Effective STT", "Effective TTS"].map((c) => <th key={c} scope="col" className="py-1 pr-4 font-medium">{c}</th>)}</tr></thead>
                     <tbody>
                       {Object.entries(o.language_matrix).map(([code, v]) => (
-                        <tr key={code} className="border-t border-default">
+                        <tr key={code} className="border-t border-border">
                           <th scope="row" className="py-1 pr-4 text-left font-medium">{code}</th>
                           <td className="py-1 pr-4">{yn(v.product_authorized)}</td>
                           <td className="py-1 pr-4">{yn(v.stt_provider_supports)}</td>

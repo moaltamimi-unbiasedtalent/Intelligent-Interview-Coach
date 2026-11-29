@@ -42,7 +42,7 @@ function Row({
 }
 
 const selectClass =
-  "rounded-lg border border-border bg-surface px-3 py-2 text-sm text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent";
+  "rounded-lg border border-border-strong bg-surface px-3 py-2 text-sm text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent";
 
 export function LanguageSettings() {
   const { t, locale, setLocale } = useI18n();

@@ -51,7 +51,7 @@ function CompanyResearchLink() {
   return (
     <Link
       href="/company"
-      className="flex items-center justify-between gap-3 rounded-lg border border-border bg-surface px-4 py-3 hover:bg-surface-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2"
+      className="flex items-center justify-between gap-3 rounded-lg border border-border-strong bg-surface px-4 py-3 hover:bg-surface-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2"
     >
       <span>
         <span className="block text-sm font-semibold text-foreground">{t("company.title")}</span>

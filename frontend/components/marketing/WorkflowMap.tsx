@@ -40,7 +40,7 @@ export function WorkflowMap() {
 
   return (
     <div data-testid="workflow-map">
-      <div className="overflow-hidden rounded-[2rem] bg-[#183f42] p-5 text-white shadow-soft md:p-8">
+      <div className="overflow-hidden rounded-[2rem] bg-brand-deep p-5 text-white shadow-soft md:p-8">
         <div className="mb-7 flex flex-wrap items-end justify-between gap-3">
           <p className="max-w-xl text-sm leading-relaxed text-white/70">{t("gettingStarted.workflowLead")}</p>
           <p className="text-xs font-semibold uppercase tracking-[0.16em] text-white/55">{t("gettingStarted.workflowStep", { n: idx + 1, total: JOURNEY_STAGES.length })}</p>
@@ -78,7 +78,7 @@ export function WorkflowMap() {
                 >
                   <span aria-hidden="true" className={cn(
                     "grid h-14 w-14 place-items-center rounded-full border text-base font-bold transition motion-reduce:transition-none",
-                    selected ? "scale-110 border-white bg-white text-[#183f42] shadow-lg" : "border-white/30 bg-white/10 text-white group-hover:border-white/70 group-hover:bg-white/15",
+                    selected ? "scale-110 border-white bg-white text-brand-deep shadow-lg" : "border-white/30 bg-white/10 text-white group-hover:border-white/70 group-hover:bg-white/15",
                   )}>{index + 1}</span>
                   <span className={cn("max-w-[8rem] leading-tight", selected ? "text-white" : "text-white/75 group-hover:text-white")}>{t(`workflow.${stage}Title`)}</span>
                 </button>

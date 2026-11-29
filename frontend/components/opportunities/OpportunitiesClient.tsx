@@ -84,7 +84,7 @@ export function OpportunitiesClient() {
         <button
           type="button"
           onClick={() => setShowArchived((v) => !v)}
-          className="text-sm font-medium text-accent hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2"
+          className="inline-flex min-h-[24px] items-center text-sm font-medium text-accent hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2"
         >
           {showArchived ? t("opportunity.hideArchived") : t("opportunity.showArchived")}
         </button>

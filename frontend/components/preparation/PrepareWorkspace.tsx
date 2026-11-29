@@ -158,7 +158,7 @@ export function PrepareWorkspace({ initialDraft }: { initialDraft?: PrepareDraft
           type="button"
           onClick={() => setShowContext((s) => !s)}
           aria-expanded={showContext}
-          className="mt-2 text-sm text-muted hover:text-foreground"
+          className="mt-2 inline-flex min-h-[24px] items-center text-sm text-muted hover:text-foreground"
         >
           {showContext ? tr("prepare.hideContext") : tr("prepare.addContext")}
         </button>

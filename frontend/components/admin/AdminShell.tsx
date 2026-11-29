@@ -91,7 +91,7 @@ export function AdminNavShell({ children }: { children: ReactNode }) {
     <div className="grid gap-5 lg:grid-cols-[240px_1fr]">
       <nav ref={nav} aria-label="Admin" className="lg:sticky lg:top-4 lg:self-start" onKeyDown={onKeyDown}>
         <button ref={button} type="button" aria-expanded={open} aria-controls="admin-nav-list" onClick={() => setOpen((o) => !o)}
-          className={"flex min-h-[44px] w-full items-center justify-between rounded-[8px] border border-border px-3 text-left text-sm font-medium lg:hidden " + FOCUS}>
+          className={"flex min-h-[44px] w-full items-center justify-between rounded-[8px] border border-border-strong px-3 text-left text-sm font-medium lg:hidden " + FOCUS}>
           <span>Admin menu: {current ? current.label : "choose a section"}</span>
           <span aria-hidden="true">{open ? "Close" : "Open"}</span>
         </button>
@@ -99,7 +99,7 @@ export function AdminNavShell({ children }: { children: ReactNode }) {
           <div>
             <label htmlFor="admin-nav-filter" className="sr-only">Find a section</label>
             <input id="admin-nav-filter" ref={filter} type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Find a section"
-              autoComplete="off" className={"min-h-[44px] w-full rounded-[8px] border border-border bg-transparent px-3 text-sm " + FOCUS} />
+              autoComplete="off" className={"min-h-[44px] w-full rounded-[8px] border border-border-strong bg-transparent px-3 text-sm " + FOCUS} />
             <p role="status" className="sr-only">{filtering ? (matches ? `${matches} ${matches === 1 ? "section" : "sections"} found` : "No section matches") : ""}</p>
             {filtering && matches === 0 ? <p className="px-1 pt-2 text-xs text-muted">No section matches &ldquo;{query.trim()}&rdquo;.</p> : null}
           </div>
@@ -150,7 +150,7 @@ export function AdminNavShell({ children }: { children: ReactNode }) {
                   <li key={`${i}-${c.label}`} className="flex items-center gap-1">
                     {i > 0 ? <span aria-hidden="true">/</span> : null}
                     {c.href && !last ? (
-                      <Link href={c.href} className={"rounded-[4px] underline-offset-2 hover:text-foreground hover:underline " + FOCUS}>{c.label}</Link>
+                      <Link href={c.href} className={"inline-flex min-h-[24px] items-center rounded-[4px] underline-offset-2 hover:text-foreground hover:underline " + FOCUS}>{c.label}</Link>
                     ) : (
                       <span aria-current={last ? "page" : undefined} className={last ? "font-medium text-foreground" : undefined}>{c.label}</span>
                     )}

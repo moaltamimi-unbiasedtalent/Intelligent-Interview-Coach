@@ -22,20 +22,20 @@ export function MarketingHome() {
     <div>
       {/* Hero */}
       <section className="mx-auto max-w-content px-4 py-10 md:py-16">
-        <div className="grid overflow-hidden rounded-[2rem] bg-[#f2ebe4] text-[#173f42] shadow-soft lg:grid-cols-[0.88fr_1.12fr]">
+        <div className="grid overflow-hidden rounded-[2rem] bg-brand-cream text-brand-ink shadow-soft lg:grid-cols-[0.88fr_1.12fr]">
           <div className="flex flex-col justify-center p-7 text-left md:p-12">
-            <p className="text-sm font-semibold uppercase tracking-[0.16em] text-[#6f5687]">{t("common.tagline")}</p>
+            <p className="text-sm font-semibold uppercase tracking-[0.16em] text-brand-plum">{t("common.tagline")}</p>
             <h1 className="mt-4 max-w-3xl text-4xl font-bold tracking-tight md:text-6xl lg:text-7xl">
               {t("marketing.heroTitle")}
             </h1>
-            <p className="mt-5 max-w-xl text-lg leading-relaxed text-[#43595a]">{t("marketing.heroSubtitle")}</p>
+            <p className="mt-5 max-w-xl text-lg leading-relaxed text-brand-ink-muted">{t("marketing.heroSubtitle")}</p>
             <div className="mt-8 flex flex-wrap items-center gap-3">
               <ButtonLink href="/register">{t("marketing.heroPrimary")}</ButtonLink>
-              <Link href="/product" className="text-sm font-semibold text-[#173f42] hover:underline">
+              <Link href="/product" className="inline-flex min-h-[24px] items-center text-sm font-semibold text-brand-ink hover:underline">
                 {t("marketing.heroSecondary")} &rarr;
               </Link>
             </div>
-            <p className="mt-4 text-xs text-[#5f6667]">{t("marketing.heroNote")}</p>
+            <p className="mt-4 text-xs text-brand-ink-soft">{t("marketing.heroNote")}</p>
           </div>
           {/* Documentary hero. The tighter editorial crop creates a human focal point while keeping
               enough of the candidate's preparation environment visible. */}
@@ -64,16 +64,16 @@ export function MarketingHome() {
         <p className="mx-auto mt-3 max-w-2xl text-center text-muted">{t("homeStory.lead")}</p>
         <div className="mt-8"><CandidateStory compact /></div>
         <p className="mt-6 text-center">
-          <Link href="/product#how-it-works" className="text-sm font-semibold text-accent hover:underline">{t("homeStory.cta")} &rarr;</Link>
+          <Link href="/product#how-it-works" className="inline-flex min-h-[24px] items-center text-sm font-semibold text-accent hover:underline">{t("homeStory.cta")} &rarr;</Link>
         </p>
       </section>
 
       <section className="mx-auto max-w-content px-4 py-8" aria-label={t("about.founderName")}>
-        <figure className="rounded-[2rem] bg-[#e9e2f0] px-7 py-10 text-[#173f42] md:px-12 md:py-14">
+        <figure className="rounded-[2rem] bg-brand-lavender px-7 py-10 text-brand-ink md:px-12 md:py-14">
           <blockquote className="max-w-5xl text-2xl font-semibold leading-snug tracking-tight md:text-4xl">
             “{t("about.founderHomeQuote")}”
           </blockquote>
-          <figcaption className="mt-7 text-sm font-semibold text-[#43595a]">
+          <figcaption className="mt-7 text-sm font-semibold text-brand-ink-muted">
             {t("about.founderHomeAttribution")}
           </figcaption>
         </figure>
@@ -92,11 +92,11 @@ export function MarketingHome() {
       {/* The candidate problem -> Opportunity resolves it */}
       <section className="mx-auto max-w-content px-4 py-16">
         <div className="grid gap-6 md:grid-cols-2">
-          <div className="rounded-[1.5rem] bg-[#f4cdb9] p-7 text-[#173f42]">
+          <div className="rounded-[1.5rem] bg-brand-peach p-7 text-brand-ink">
             <h2 className="text-xl font-bold">{t("marketing.problemTitle")}</h2>
-            <p className="mt-3 text-[#43595a]">{t("marketing.problemBody")}</p>
+            <p className="mt-3 text-brand-ink-muted">{t("marketing.problemBody")}</p>
           </div>
-          <div className="rounded-[1.5rem] bg-[#183f42] p-7 text-white">
+          <div className="rounded-[1.5rem] bg-brand-deep p-7 text-white">
             <h2 className="text-xl font-bold">{t("marketing.problemResolveTitle")}</h2>
             <p className="mt-3 text-white/70">{t("marketing.problemResolveBody")}</p>
           </div>
@@ -121,14 +121,14 @@ export function MarketingHome() {
           <div className="rounded-[1.5rem] border border-border bg-surface p-7 shadow-sm">
             <h2 className="text-xl font-bold">{t("marketing.trustTitle")}</h2>
             <p className="mt-2 text-muted">{t("marketing.trustSubtitle")}</p>
-            <Link href="/trust" className="mt-4 inline-block text-sm font-semibold text-accent hover:underline">
+            <Link href="/trust" className="mt-4 inline-flex min-h-[24px] items-center text-sm font-semibold text-accent hover:underline">
               {t("marketing.navTrust")} &rarr;
             </Link>
           </div>
-          <div className="rounded-[1.5rem] bg-[#e9e2f0] p-7 text-[#173f42]">
+          <div className="rounded-[1.5rem] bg-brand-lavender p-7 text-brand-ink">
             <h2 className="text-xl font-bold">{t("marketing.homePricingTitle")}</h2>
-            <BetaPricingStatement className="mt-2 text-[#43595a]" testId="home-beta-pricing" />
-            <Link href="/pricing" className="mt-4 inline-block text-sm font-semibold text-[#173f42] hover:underline">
+            <BetaPricingStatement className="mt-2 text-brand-ink-muted" testId="home-beta-pricing" />
+            <Link href="/pricing" className="mt-4 inline-flex min-h-[24px] items-center text-sm font-semibold text-brand-ink hover:underline">
               {t("marketing.homePricingCta")} &rarr;
             </Link>
           </div>
@@ -137,7 +137,7 @@ export function MarketingHome() {
 
       {/* Final CTA */}
       <section className="mx-auto max-w-content px-4 pb-4 pt-10">
-        <div className="rounded-[2rem] bg-[#183f42] px-6 py-16 text-center text-white md:px-12">
+        <div className="rounded-[2rem] bg-brand-deep px-6 py-16 text-center text-white md:px-12">
           <h2 className="text-2xl font-bold md:text-3xl">{t("marketing.ctaTitle")}</h2>
           <p className="mx-auto mt-2 max-w-xl text-white/70">{t("marketing.ctaBody")}</p>
           <div className="mt-6">

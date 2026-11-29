@@ -72,7 +72,7 @@ export function TransferBanner({ transfer, showWorkspace = false, busy, onCancel
             : <Button size="sm" variant="ghost" disabled={busy} onClick={onDecline}>{t("wsTransfer.declineAction")}</Button>}
           {showWorkspace && (
             <Link href={`/workspaces/${transfer.workspace_id}`}
-              className="inline-flex min-h-[36px] items-center rounded border border-border px-3 text-sm font-semibold hover:bg-surface-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2">
+              className="inline-flex min-h-[36px] items-center rounded border border-border-strong px-3 text-sm font-semibold hover:bg-surface-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2">
               {t("wsTransfer.openWorkspace")}
             </Link>
           )}

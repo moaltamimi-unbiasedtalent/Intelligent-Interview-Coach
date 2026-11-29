@@ -31,7 +31,7 @@ export function MobileNavigation() {
             // visible text is tight at ~390px (P10B-W9.4 / H).
             aria-label={label}
             className={cn(
-              "flex min-h-[52px] flex-col items-center justify-center gap-0.5 px-1 py-2 font-medium transition-colors",
+              "flex min-h-[52px] flex-col items-center justify-center gap-0.5 px-0.5 py-2 font-medium transition-colors sm:px-1",
               // Inactive uses a legible default (not muted grey) so Opportunities is discoverable.
               active ? "text-accent" : "text-foreground/70",
             )}
@@ -45,7 +45,9 @@ export function MobileNavigation() {
             />
             {/* Full word kept (no ambiguous ellipsis); slightly smaller + tighter so "Opportunities"
                 fits a 5-column bar at ~390px. */}
-            <span className="max-w-full text-center text-[11px] leading-tight tracking-tight">{label}</span>
+            {/* 10px + tighter tracking below `sm` keeps "Opportunities" inside its 64px column at 320px,
+                so adjacent labels never collide (WCAG 1.4.10). */}
+            <span className="max-w-full text-center text-[10px] leading-tight tracking-tighter sm:text-[11px] sm:tracking-tight">{label}</span>
           </Link>
         );
       })}

@@ -84,7 +84,7 @@ export function RecentRuns() {
         <ul className="mt-3 grid gap-2">
           {runs.map((r) => (
             <li key={r.run_id}>
-              <Link href={`/prepare?run=${encodeURIComponent(r.run_id)}`} className="flex items-center justify-between gap-3 rounded-lg border border-border bg-surface px-4 py-3 text-sm hover:bg-surface-2" data-testid="recent-run">
+              <Link href={`/prepare?run=${encodeURIComponent(r.run_id)}`} className="flex items-center justify-between gap-3 rounded-lg border border-border-strong bg-surface px-4 py-3 text-sm hover:bg-surface-2" data-testid="recent-run">
                 <span className="font-medium">{t(STATE_KEY[r.state])}</span>
                 <span className="text-xs text-muted">
                   {r.created_at ? t("recentRuns.started", { date: new Date(r.created_at).toLocaleDateString() }) : null}

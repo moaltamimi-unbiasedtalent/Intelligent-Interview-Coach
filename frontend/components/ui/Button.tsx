@@ -10,7 +10,9 @@ const base =
   "inline-flex items-center justify-center gap-2 font-semibold rounded transition-[filter,transform,background-color,color] disabled:opacity-50 disabled:pointer-events-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2";
 const variants: Record<Variant, string> = {
   primary: "bg-accent text-accent-foreground hover:brightness-[1.06] active:translate-y-px",
-  ghost: "bg-transparent text-foreground border border-border hover:bg-surface-2",
+  // `border-strong` is the control boundary token: a decorative hairline (`border-border`)
+  // is only ~1.2:1 against the page and would not identify the button (WCAG 1.4.11).
+  ghost: "bg-transparent text-foreground border border-border-strong hover:bg-surface-2",
 };
 const sizes: Record<Size, string> = {
   md: "min-h-[44px] px-[18px] text-[15px]",

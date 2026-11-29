@@ -114,7 +114,7 @@ export function MemoryApprovalCard({ action, busy, onDecision }: CardProps) {
             <label htmlFor="approve-cat" className="block text-sm text-muted">{t("prepare.category")}</label>
             <select id="approve-cat" value={category} disabled={busy}
               onChange={(e) => setCategory(e.target.value as MemoryCategory)}
-              className="w-full rounded-lg border border-border bg-surface px-3.5 py-3">
+              className="w-full rounded-lg border border-border-strong bg-surface px-3.5 py-3">
               {CATEGORIES.map((c) => <option key={c} value={c}>{CATEGORY_LABEL[c]}</option>)}
             </select>
           </div>

@@ -48,7 +48,7 @@ function Body({ id }: { id: string }) {
                 <thead><tr className="text-xs text-muted">{["Version", "State", "Authority", "Updated", ""].map((c, i) => <th key={i} scope="col" className="py-1 pr-4 font-medium">{c}</th>)}</tr></thead>
                 <tbody>
                   {src.data.versions.map((v) => (
-                    <tr key={v.version_public_id} className="border-t border-default">
+                    <tr key={v.version_public_id} className="border-t border-border">
                       <th scope="row" className="py-1 pr-4 text-left font-medium">Version {v.version}</th>
                       <td className="py-1 pr-4"><StatusLabel tone={v.active ? "ok" : "neutral"}>{stateText(v.state)}</StatusLabel></td>
                       <td className="py-1 pr-4">{v.authority_meaning}</td>
@@ -142,7 +142,7 @@ function VersionDetail({ d, reload }: { d: KnowledgeVersionDetail; reload: () =>
       <Panel title="Preview">
         {d.preview ? (
           <>
-            <pre className="max-h-72 overflow-auto whitespace-pre-wrap rounded border border-default p-3 text-sm [overflow-wrap:anywhere]" data-testid="knowledge-preview">{d.preview}</pre>
+            <pre className="max-h-72 overflow-auto whitespace-pre-wrap rounded border border-border p-3 text-sm [overflow-wrap:anywhere]" data-testid="knowledge-preview">{d.preview}</pre>
             <p className="text-xs text-muted">{d.preview_is_truncated ? "Showing the first part of the extracted text only." : "Showing the full extracted text."} Shown as plain text; nothing in it is executed.</p>
           </>
         ) : <p className="text-sm text-muted">No preview yet. A worker scans and parses new uploads.</p>}

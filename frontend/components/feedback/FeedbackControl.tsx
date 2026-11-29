@@ -124,7 +124,7 @@ export function FeedbackControl({
                   setCategory(e.target.value);
                   if (rating) void persist(rating, comment.trim() || null, e.target.value || null);
                 }}
-                className="mt-1 rounded-md border border-default bg-transparent px-2 py-1 text-sm"
+                className="mt-1 rounded-md border border-border-strong bg-transparent px-2 py-1 text-sm"
               >
                 <option value="">—</option>
                 {CATEGORIES.map((c) => <option key={c.value} value={c.value}>{t(c.key)}</option>)}

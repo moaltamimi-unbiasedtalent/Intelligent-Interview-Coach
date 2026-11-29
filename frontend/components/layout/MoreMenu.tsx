@@ -87,13 +87,18 @@ export function MoreMenu() {
         aria-expanded={open}
         aria-controls={menuId}
         onClick={() => setOpen((v) => !v)}
+        aria-label={t("nav.more")}
         className={cn(
-          "flex min-h-[40px] items-center gap-1 rounded-[8px] px-3 py-1.5 text-sm font-medium transition-colors",
+          "flex min-h-[40px] min-w-[40px] items-center justify-center gap-1 rounded-[8px] px-2 py-1.5 text-sm font-medium transition-colors sm:px-3",
           supportingActive ? "bg-surface-2 text-foreground" : "text-muted hover:text-foreground",
         )}
       >
-        {t("nav.more")}
-        <span aria-hidden="true" className="text-xs">▾</span>
+        {/* The visible word is dropped below `sm` so a 320px header cannot overflow; the
+            aria-label keeps the control's accessible name identical at every width, and an
+            ellipsis keeps it readable as "more destinations" instead of a bare caret. */}
+        <span className="hidden sm:inline">{t("nav.more")}</span>
+        <span aria-hidden="true" className="text-base leading-none sm:hidden">&#8943;</span>
+        <span aria-hidden="true" className="hidden text-xs sm:inline">▾</span>
       </button>
 
       {open ? (
@@ -114,7 +119,7 @@ export function MoreMenu() {
                 aria-current={active ? "page" : undefined}
                 onClick={() => close()}
                 className={cn(
-                  "flex min-h-[44px] flex-col justify-center gap-0.5 px-3.5 py-2 text-sm transition-colors hover:bg-surface-2 focus:bg-surface-2 focus:outline-none",
+                  "flex min-h-[44px] flex-col justify-center gap-0.5 px-3.5 py-2 text-sm transition-colors hover:bg-surface-2 focus:bg-surface-2",
                   active ? "text-foreground" : "text-foreground",
                 )}
               >
@@ -138,7 +143,7 @@ export function MoreMenu() {
                     role="menuitem"
                     aria-current={active ? "page" : undefined}
                     onClick={() => close()}
-                    className="flex min-h-[44px] flex-col justify-center gap-0.5 px-3.5 py-2 text-sm text-foreground transition-colors hover:bg-surface-2 focus:bg-surface-2 focus:outline-none"
+                    className="flex min-h-[44px] flex-col justify-center gap-0.5 px-3.5 py-2 text-sm text-foreground transition-colors hover:bg-surface-2 focus:bg-surface-2"
                   >
                     <span className="font-medium">{item.label}</span>
                     {item.description ? <span className="text-xs text-muted">{item.description}</span> : null}

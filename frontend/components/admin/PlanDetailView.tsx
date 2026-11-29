@@ -82,7 +82,7 @@ function Detail({ d, reload }: { d: PlanDetail; reload: () => void }) {
               {d.entitlements.map((e) => {
                 const v = value(e.code);
                 return (
-                  <tr key={e.code} className="border-t border-default">
+                  <tr key={e.code} className="border-t border-border">
                     <th scope="row" className="py-1 pr-4 text-left font-medium">
                       {e.label}
                       <span className="block text-xs font-normal text-muted">{e.description}</span>

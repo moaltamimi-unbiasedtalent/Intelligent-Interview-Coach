@@ -15,7 +15,7 @@ export function JourneyRail({ current, opportunityId }: { current?: JourneyStage
   const currentIndex = current ? JOURNEY_STAGES.indexOf(current) : -1;
   return (
     <nav aria-label={t("journeyCues.railLabel")} data-testid="journey-rail" className="relative overflow-hidden rounded-[1.75rem] border border-border bg-surface/90 px-3 pb-4 pt-5 shadow-sm backdrop-blur-md">
-      <span aria-hidden="true" className="absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-[#6f5687] via-[#1a5e63] to-[#d97d5c]" />
+      <span aria-hidden="true" className="absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-brand-plum via-accent to-brand-peach-strong-alt" />
       <ol className="-mx-2 flex min-w-max overflow-x-auto px-2 pb-1 text-sm md:min-w-0">
         {JOURNEY_STAGES.map((stage, i) => {
           const here = stage === current;

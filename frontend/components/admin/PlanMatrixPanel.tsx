@@ -46,7 +46,7 @@ export function PlanMatrixPanel() {
                 </thead>
                 <tbody>
                   {loaded.data.entitlements.map((e) => (
-                    <tr key={e.code} className="border-t border-default">
+                    <tr key={e.code} className="border-t border-border">
                       <th scope="row" className="py-1 pr-4 text-left font-medium">
                         {e.label}
                         {e.bounds.premium_only ? <span className="block text-xs font-normal text-muted">Premium only: never enabled in Basic</span> : null}
@@ -98,7 +98,7 @@ export function PlanMatrixPanel() {
               </thead>
               <tbody>
                 {result.rows.map((r) => (
-                  <tr key={r.code} className="border-t border-default">
+                  <tr key={r.code} className="border-t border-border">
                     <th scope="row" className="py-1 pr-4 text-left font-medium">{r.label}</th>
                     <td className="py-1 pr-4">{show(r.left)}</td>
                     <td className="py-1 pr-4">{show(r.right)}</td>

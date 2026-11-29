@@ -63,7 +63,7 @@ function Body() {
                   </thead>
                   <tbody>
                     {loaded.data.items.map((tk) => (
-                      <tr key={tk.id} className="border-t border-default">
+                      <tr key={tk.id} className="border-t border-border">
                         <th scope="row" className="py-1 pr-4 text-left font-medium [overflow-wrap:anywhere]">
                           <Link href={`/admin/support/${tk.public_id}`} className="underline underline-offset-2">{tk.subject}</Link>
                           <span className="block text-xs font-normal text-muted">{tk.owner_email ?? `Account ${tk.owner_user_id}`}</span>

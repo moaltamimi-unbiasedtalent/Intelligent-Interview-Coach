@@ -40,7 +40,7 @@ function fmt(m: ReportMetric): string {
 
 function Metric({ m }: { m: ReportMetric }) {
   return (
-    <div className="rounded border border-default p-3">
+    <div className="rounded border border-border p-3">
       <p className="text-xs text-muted">{m.label}</p>
       <p className="text-lg font-semibold">{fmt(m)}</p>
       <p className="mt-1"><StatusLabel tone={m.state === "available" ? "ok" : m.state === "partial" ? "neutral" : "warn"}>{STATE_TEXT[m.state] ?? m.state}</StatusLabel></p>
@@ -66,7 +66,7 @@ function Section({ s }: { s: ReportSection }) {
               <thead><tr className="text-xs text-muted"><th scope="col" className="py-1 pr-4 font-medium">Group</th>{t.columns.map((c) => <th key={c} scope="col" className="py-1 pr-4 font-medium">{c}</th>)}</tr></thead>
               <tbody>
                 {t.rows.length === 0 ? <tr><td className="py-1 text-muted" colSpan={t.columns.length + 1}>Nothing to show.</td></tr> : t.rows.map((r) => (
-                  <tr key={r.label} className="border-t border-default">
+                  <tr key={r.label} className="border-t border-border">
                     <th scope="row" className="py-1 pr-4 text-left font-medium">{r.label}</th>
                     {r.cells.map((c, i) => <td key={i} className="py-1 pr-4">{c.suppressed ? "Suppressed: small cohort" : c.figure === null ? "Not captured" : String(c.figure)}</td>)}
                   </tr>

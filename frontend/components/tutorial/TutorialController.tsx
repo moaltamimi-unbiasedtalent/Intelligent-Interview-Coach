@@ -161,7 +161,7 @@ export function TutorialController() {
           <button
             type="button"
             onClick={dismiss}
-            className="min-h-[36px] rounded border border-border px-3 text-sm font-semibold"
+            className="min-h-[36px] rounded border border-border-strong px-3 text-sm font-semibold"
           >
             {t("tutorial.later")}
           </button>
@@ -211,7 +211,7 @@ export function TutorialController() {
               type="button"
               onClick={back}
               disabled={index === 0}
-              className="min-h-[36px] rounded border border-border px-3 text-sm font-semibold disabled:opacity-50"
+              className="min-h-[36px] rounded border border-border-strong px-3 text-sm font-semibold disabled:opacity-50"
             >
               {t("tutorial.back")}
             </button>

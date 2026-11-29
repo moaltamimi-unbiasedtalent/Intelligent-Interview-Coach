@@ -37,7 +37,7 @@ export function HelpPageContent() {
         <div className="mt-3">
           <VerifiedLink
             href="/support"
-            className="inline-flex min-h-[44px] items-center justify-center rounded border border-border px-[18px] text-[15px] font-semibold text-foreground hover:bg-surface-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2"
+            className="inline-flex min-h-[44px] items-center justify-center rounded border border-border-strong px-[18px] text-[15px] font-semibold text-foreground hover:bg-surface-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2"
           >
             {t("support.contactCta")}
           </VerifiedLink>

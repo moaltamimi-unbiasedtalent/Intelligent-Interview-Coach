@@ -68,7 +68,7 @@ function Detail({ d, reload }: { d: PrivacyRequestDetail; reload: () => void }) 
           ["Assignee", d.assignee_email ?? "Unassigned"],
         ]} />
         <p className="text-sm font-medium">What the candidate wrote</p>
-        <p className="whitespace-pre-wrap rounded border border-default p-3 text-sm [overflow-wrap:anywhere]" data-testid="privacy-note">{d.request_note ?? "No note."}</p>
+        <p className="whitespace-pre-wrap rounded border border-border p-3 text-sm [overflow-wrap:anywhere]" data-testid="privacy-note">{d.request_note ?? "No note."}</p>
       </Panel>
       <Panel title="Candidate (account metadata only)">
         {d.candidate ? (

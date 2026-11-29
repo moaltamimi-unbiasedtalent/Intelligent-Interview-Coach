@@ -91,7 +91,7 @@ export function PremiumAnalytics({ fallback }: { fallback: ReactNode }) {
       {data.filters && data.filters.opportunity_ids.length > 0 ? (
         <div>
           <label htmlFor="analytics-opportunity" className="mr-2 text-xs font-medium text-foreground">{t("analyticsUx.filterLabel")}</label>
-          <select id="analytics-opportunity" className="min-h-[44px] rounded border border-border bg-surface px-2 text-sm" value={opportunity ?? ""}
+          <select id="analytics-opportunity" className="min-h-[44px] min-w-0 max-w-full rounded border border-border-strong bg-surface px-2 text-sm" value={opportunity ?? ""}
                   onChange={(e) => setOpportunity(e.target.value ? Number(e.target.value) : null)}>
             <option value="">{t("analyticsUx.filterAll")}</option>
             {data.filters.opportunity_ids.map((id) => <option key={id} value={id}>{t("analyticsUx.filterOpportunity", { id })}</option>)}
@@ -205,7 +205,7 @@ export function PremiumAnalytics({ fallback }: { fallback: ReactNode }) {
                   {([["base", t("analyticsUx.compareBase"), base, setBase], ["target", t("analyticsUx.compareTarget"), target, setTarget]] as const).map(([id, label, value, set]) => (
                     <div key={id}>
                       <label htmlFor={`analytics-${id}`} className="mb-1 block text-xs font-medium text-foreground">{label}</label>
-                      <select id={`analytics-${id}`} className="min-h-[44px] w-full rounded border border-border bg-surface px-2 text-sm" value={value} onChange={(e) => set(e.target.value)}>
+                      <select id={`analytics-${id}`} className="min-h-[44px] w-full min-w-0 rounded border border-border-strong bg-surface px-2 text-sm" value={value} onChange={(e) => set(e.target.value)}>
                         <option value="">{t("analyticsUx.comparePick")}</option>
                         {data.points.map((p) => <option key={p.interview_id} value={p.interview_id}>{t("analyticsUx.interviewOption", { id: p.interview_id, date: date(p.date) })}</option>)}
                       </select>

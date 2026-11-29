@@ -113,7 +113,7 @@ export function InvitationsPanel() {
                   </thead>
                   <tbody>
                     {loaded.data.items.map((i) => (
-                      <tr key={i.id} className="border-t border-default">
+                      <tr key={i.id} className="border-t border-border">
                         <th scope="row" className="py-1 pr-4 text-left font-medium">#{i.id}</th>
                         <td className="py-1 pr-4">{i.state}</td>
                         <td className="py-1 pr-4">{i.email_hint ?? "Any email"}</td>

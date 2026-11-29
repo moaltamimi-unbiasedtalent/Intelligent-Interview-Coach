@@ -100,7 +100,7 @@ export function PlanAssignPanel() {
               </thead>
               <tbody>
                 {preview.entitlement_effect.map((r) => (
-                  <tr key={r.code} className="border-t border-default">
+                  <tr key={r.code} className="border-t border-border">
                     <th scope="row" className="py-1 pr-4 text-left font-medium">{r.label}</th>
                     <td className="py-1 pr-4">{r.gain}</td>
                     <td className="py-1 pr-4">{r.lose}</td>

@@ -263,7 +263,7 @@ function ClaimReview({ detail, onReviewed, onDrafted }: { detail: DocumentDetail
                 <Badge>{t(`documents.${c.review_state}` as never)}</Badge>
                 {editing === c.id ? (
                   <div className="mt-1 flex gap-2">
-                    <input value={editText} onChange={(e) => setEditText(e.target.value)} placeholder={t("documents.editPlaceholder")} className="flex-1 rounded border border-border px-2 py-1 text-sm" />
+                    <input value={editText} onChange={(e) => setEditText(e.target.value)} placeholder={t("documents.editPlaceholder")} className="flex-1 rounded border border-border-strong px-2 py-1 text-sm" />
                     <Button size="sm" onClick={() => act(c, "edit", editText)}>{t("documents.save")}</Button>
                   </div>
                 ) : (

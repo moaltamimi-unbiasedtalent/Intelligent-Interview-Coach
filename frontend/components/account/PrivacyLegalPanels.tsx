@@ -25,7 +25,7 @@ const RESULT_KEY: Record<string, string> = {
   export_provided: "prResultExport", deletion_performed: "prResultDeletion", correction_made: "prResultCorrection",
   information_provided: "prResultInformation", no_action_required: "prResultNoAction", unable_to_verify: "prResultUnverified",
 };
-const field = "min-h-[44px] w-full rounded border border-border bg-surface px-2 text-sm text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent";
+const field = "min-h-[44px] w-full rounded border border-border-strong bg-surface px-2 text-sm text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent";
 
 export function PrivacyRequestsPanel() {
   const { t, formatDate } = useI18n();

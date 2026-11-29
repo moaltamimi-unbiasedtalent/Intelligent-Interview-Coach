@@ -80,7 +80,7 @@ function Dashboard({ specs, id, title }: { specs: readonly CommandCenterSectionS
           <div className="grid gap-1 text-sm">
             <label htmlFor={periodId} className="text-xs text-muted">Period</label>
             <select id={periodId} value={period} onChange={(e) => setPeriod(e.target.value as MetricPeriodKind)}
-              className="rounded border border-border bg-surface px-2 py-1 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent">
+              className="rounded border border-border-strong bg-surface px-2 py-1 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent">
               {periods.map((p) => <option key={p} value={p}>{PERIOD_LABEL[p]}</option>)}
             </select>
           </div>
@@ -207,7 +207,7 @@ export function BreakdownChart({ metric, breakdown }: { metric: CcMetric; breakd
             <thead><tr className="text-xs text-muted"><th scope="col" className="py-1 pr-4 font-medium">{breakdown.label}</th><th scope="col" className="py-1 pr-4 font-medium">Value</th><th scope="col" className="py-1 pr-4 font-medium">Coverage</th></tr></thead>
             <tbody>
               {breakdown.buckets.map((b) => (
-                <tr key={b.key} className="border-t border-default">
+                <tr key={b.key} className="border-t border-border">
                   <th scope="row" className="py-1 pr-4 text-left font-medium">{b.key}</th>
                   <td className="py-1 pr-4">{formatBucket(b, metric.unit)}</td>
                   <td className="py-1 pr-4">{b.state !== "ok" ? "No figure" : b.partial ? "Partial coverage" : "Complete for known units"}</td>

@@ -94,7 +94,7 @@ function Body() {
                   <thead><tr className="text-xs text-muted">{["Plan version", "Status", "Current terms", "Trial", "Visibility", "Versions", ""].map((c, i) => <th key={i} scope="col" className="py-1 pr-4 font-medium">{c}</th>)}</tr></thead>
                   <tbody>
                     {overview.data.terms.items.map((t) => (
-                      <tr key={t.plan_version_id} className="border-t border-default">
+                      <tr key={t.plan_version_id} className="border-t border-border">
                         <th scope="row" className="py-1 pr-4 text-left font-medium">{t.plan_name} (version {t.plan_version})</th>
                         <td className="py-1 pr-4">{t.plan_status}</td>
                         <td className="py-1 pr-4">{t.current ? `${money(t.current.amount_minor, t.current.currency)} ${INTERVAL[t.current.interval] ?? t.current.interval}` : "Not configured (this is not free)"}</td>
@@ -128,7 +128,7 @@ function Body() {
                       const own = a.requested_by_user_id !== null && a.requested_by_user_id === me;
                       const may = a.action_type === "price_change" ? canPrice : canRefund;
                       return (
-                        <tr key={a.public_id} className="border-t border-default">
+                        <tr key={a.public_id} className="border-t border-border">
                           <th scope="row" className="py-1 pr-4 text-left font-medium [overflow-wrap:anywhere]">{a.public_id}</th>
                           <td className="py-1 pr-4">{a.action_type === "refund" ? "Mock refund" : "Commercial terms"}</td>
                           <td className="py-1 pr-4">{money(Number(a.proposed.amount_minor ?? 0), String(a.proposed.currency ?? ""))}{a.reason ? `: ${a.reason}` : ""}</td>
@@ -162,7 +162,7 @@ function Body() {
                   <thead><tr className="text-xs text-muted">{["Invoice", "Account", "State", "Due", "Paid", "Created"].map((c) => <th key={c} scope="col" className="py-1 pr-4 font-medium">{c}</th>)}</tr></thead>
                   <tbody>
                     {invoices.data.items.map((i) => (
-                      <tr key={i.public_id} className="border-t border-default">
+                      <tr key={i.public_id} className="border-t border-border">
                         <th scope="row" className="py-1 pr-4 text-left font-medium">MOCK {i.provider_invoice_id}</th>
                         <td className="py-1 pr-4">{i.subject.label ?? `${i.subject.type} ${i.subject.id}`}</td>
                         <td className="py-1 pr-4"><StatusLabel tone={i.state === "paid" ? "ok" : i.state === "past_due" ? "warn" : "neutral"}>{STATE[i.state] ?? i.state}</StatusLabel></td>
@@ -189,7 +189,7 @@ function Body() {
                   <thead><tr className="text-xs text-muted">{["Payment", "Status", "Amount", "Refunded", "Refundable", "Problem", ""].map((c, i) => <th key={i} scope="col" className="py-1 pr-4 font-medium">{c}</th>)}</tr></thead>
                   <tbody>
                     {payments.data.items.map((p) => (
-                      <tr key={p.public_id} className="border-t border-default">
+                      <tr key={p.public_id} className="border-t border-border">
                         <th scope="row" className="py-1 pr-4 text-left font-medium">MOCK {p.provider_payment_id}</th>
                         <td className="py-1 pr-4"><StatusLabel tone={p.status === "succeeded" ? "ok" : p.status === "failed" ? "warn" : "neutral"}>{STATE[p.status] ?? p.status}</StatusLabel></td>
                         <td className="py-1 pr-4">{money(p.amount_minor, p.currency)}</td>

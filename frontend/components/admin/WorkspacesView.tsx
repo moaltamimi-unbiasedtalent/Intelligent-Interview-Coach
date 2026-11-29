@@ -57,7 +57,7 @@ function Body() {
                   </thead>
                   <tbody>
                     {loaded.data.items.map((w) => (
-                      <tr key={w.id} className="border-t border-default">
+                      <tr key={w.id} className="border-t border-border">
                         <th scope="row" className="py-1 pr-4 text-left font-medium">
                           <Link href={`/admin/workspaces/${w.id}`} className="underline underline-offset-2">{w.name}</Link>
                           <span className="block text-xs font-normal text-muted">ID {w.id}</span>

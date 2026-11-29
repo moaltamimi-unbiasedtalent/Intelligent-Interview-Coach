@@ -50,6 +50,8 @@ const de: Catalog = {
     forbidden: "Sie haben keinen Zugriff darauf.",
     accessDeniedTitle: "Zugriff verweigert",
     notFound: "Das Gesuchte wurde nicht gefunden.",
+    pageNotFoundTitle: "Seite nicht gefunden",
+    backToApp: "Zu Ask4Mo",
     validationError: "Bitte prüfen Sie die Angaben und versuchen Sie es erneut.",
     conflict: "Dies wird bereits verarbeitet. Bitte warten Sie einen Moment und versuchen Sie es erneut.",
     retry: "Erneut versuchen",

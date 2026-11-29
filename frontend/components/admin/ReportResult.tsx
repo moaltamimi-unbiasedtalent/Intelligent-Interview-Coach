@@ -70,7 +70,7 @@ function MetricBlock({ m, preview }: { m: PreviewMetric; preview: PreviewResult 
   const chartable = preview.chart !== null && preview.chart !== "table" && rows.some((r) => r.state === "ok" && isNum(r.value));
   const grouped = m.buckets !== null;
   return (
-    <section aria-labelledby={`rb-${m.metric_id}`} className="grid gap-2 rounded border border-default p-3">
+    <section aria-labelledby={`rb-${m.metric_id}`} className="grid gap-2 rounded border border-border p-3">
       <h3 id={`rb-${m.metric_id}`} className="text-sm font-semibold">{m.label}</h3>
       {!grouped ? <p className="text-lg font-semibold">{figureText(m.state, m.value, m.unit)}</p> : null}
       <p className="flex flex-wrap gap-2">
@@ -93,7 +93,7 @@ function MetricBlock({ m, preview }: { m: PreviewMetric; preview: PreviewResult 
           </thead>
           <tbody>
             {rows.length === 0 ? <tr><td className="py-1 text-muted" colSpan={compare ? 4 : 3}>No groups to show.</td></tr> : rows.map((r, i) => (
-              <tr key={`${r.series}-${r.label}-${i}`} className="border-t border-default">
+              <tr key={`${r.series}-${r.label}-${i}`} className="border-t border-border">
                 <th scope="row" className="py-1 pr-4 text-left font-medium [overflow-wrap:anywhere]">{r.label}</th>
                 {compare ? <td className="py-1 pr-4">{r.series === "current" ? "Current" : "Previous"}</td> : null}
                 <td className="py-1 pr-4">{r.state === "ok" ? figureText(r.state, r.value, m.unit) : "-"}</td>

@@ -86,7 +86,7 @@ function Body() {
                   </thead>
                   <tbody>
                     {loaded.data.items.map((u) => (
-                      <tr key={u.user_id} className="border-t border-default">
+                      <tr key={u.user_id} className="border-t border-border">
                         {canBulk ? (
                           <td className="py-1 pr-2">
                             <input type="checkbox" aria-label={`Select account ${u.user_id}`} checked={picked.includes(u.user_id)} onChange={() => toggle(u.user_id)} />

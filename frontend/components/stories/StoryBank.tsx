@@ -77,7 +77,7 @@ export function StoryBank({ refreshKey = 0 }: { refreshKey?: number }) {
     reloadTags();
   };
   const set = <K extends keyof Filters>(k: K, v: Filters[K]) => setFilters((f) => ({ ...f, [k]: v }));
-  const selectCls = "min-h-[44px] w-full rounded border border-border bg-surface px-2 text-sm";
+  const selectCls = "min-h-[44px] w-full rounded border border-border-strong bg-surface px-2 text-sm";
 
   function closeEditor() {
     setEditing(null);

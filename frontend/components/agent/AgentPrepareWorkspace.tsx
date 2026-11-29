@@ -274,7 +274,7 @@ function MemoryLoadedCue({ run }: { run: { memory_used: boolean; memory_count: n
 function tabClass(active: boolean): string {
   return active
     ? "min-h-[40px] rounded-lg bg-accent px-4 text-sm font-semibold text-accent-foreground"
-    : "min-h-[40px] rounded-lg border border-border px-4 text-sm font-semibold";
+    : "min-h-[40px] rounded-lg border border-border-strong px-4 text-sm font-semibold";
 }
 
 function FirstMessageForm({
@@ -411,7 +411,7 @@ function FirstMessageForm({
           </p>
         ) : null}
 
-        <button type="button" onClick={() => setShowContext((v) => !v)} className="text-sm font-medium text-accent">
+        <button type="button" onClick={() => setShowContext((v) => !v)} className="inline-flex min-h-[24px] items-center text-sm font-medium text-accent">
           {showContext ? t("prepare.hideExtraContext") : t("prepare.addContextOptional")}
         </button>
 
@@ -594,7 +594,7 @@ function HandoffCompletionCard({
             value={careerLevel}
             onChange={(e) => setCareerLevel(e.target.value)}
             disabled={busy}
-            className="w-full rounded-lg border border-border bg-surface px-3.5 py-3 disabled:opacity-60"
+            className="w-full rounded-lg border border-border-strong bg-surface px-3.5 py-3 disabled:opacity-60"
           >
             <option value="">{t("prepare.selectPlaceholder")}</option>
             {levels.map((l) => <option key={l} value={l}>{l}</option>)}

@@ -55,7 +55,7 @@ function Body() {
                     <thead><tr className="text-xs text-muted">{["Version", "State", "Effective", "Published", "Reference", "Content hash", "Acceptances", ""].map((c, i) => <th key={i} scope="col" className="py-1 pr-4 font-medium">{c}</th>)}</tr></thead>
                     <tbody>
                       {doc.versions.map((v) => (
-                        <tr key={v.id} className="border-t border-default">
+                        <tr key={v.id} className="border-t border-border">
                           <th scope="row" className="py-1 pr-4 text-left font-medium">{v.version}{v.is_baseline ? " (baseline)" : ""}</th>
                           <td className="py-1 pr-4"><StatusLabel tone={v.state === "published" ? "ok" : "neutral"}>{STATE_LABEL[v.state] ?? v.state}</StatusLabel></td>
                           <td className="py-1 pr-4">{v.effective_at ?? "Not recorded"}</td>

@@ -74,7 +74,7 @@ export function StoryShare({ storyId }: { storyId: number }) {
       ) : open.length > 0 ? (
         <div className="mt-2 grid gap-2">
           <label htmlFor={`${uid}-ws`} className="text-sm font-medium">{t("storyBank.shareWorkspace")}</label>
-          <select id={`${uid}-ws`} value={choice} disabled={busy} onChange={(e) => setChoice(e.target.value)} className="min-h-[44px] w-full rounded border border-border bg-surface px-2 text-sm">
+          <select id={`${uid}-ws`} value={choice} disabled={busy} onChange={(e) => setChoice(e.target.value)} className="min-h-[44px] w-full rounded border border-border-strong bg-surface px-2 text-sm">
             <option value="">{t("storyBank.linkChoose")}</option>
             {open.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
           </select>

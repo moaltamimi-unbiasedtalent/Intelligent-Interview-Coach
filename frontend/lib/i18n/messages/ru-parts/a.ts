@@ -63,6 +63,8 @@ const a: Pick<
     forbidden: "У вас нет доступа к этому.",
     accessDeniedTitle: "Доступ запрещён",
     notFound: "Мы не нашли то, что вы искали.",
+    pageNotFoundTitle: "Страница не найдена",
+    backToApp: "Перейти в Ask4Mo",
     validationError: "Проверьте информацию и попробуйте ещё раз.",
     conflict: "Это уже обрабатывается. Подождите немного и попробуйте ещё раз.",
     retry: "Повторить",

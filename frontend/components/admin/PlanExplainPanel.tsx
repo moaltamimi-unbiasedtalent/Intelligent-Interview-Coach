@@ -78,7 +78,7 @@ export function PlanExplainPanel() {
               </thead>
               <tbody>
                 {result.items.map((i) => (
-                  <tr key={i.code} className="border-t border-default">
+                  <tr key={i.code} className="border-t border-border">
                     <th scope="row" className="py-1 pr-4 text-left font-medium">{i.label}</th>
                     <td className="py-1 pr-4">{i.allowed ? (i.limit === null ? "Allowed" : `Allowed, limit ${i.limit}`) : "Refused"}</td>
                     <td className="py-1 pr-4">{REASONS[i.reason] ?? i.reason}</td>

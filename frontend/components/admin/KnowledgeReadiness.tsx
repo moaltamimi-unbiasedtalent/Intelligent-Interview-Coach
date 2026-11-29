@@ -79,7 +79,7 @@ export function KnowledgeReadinessPanels({ canTest }: { canTest: boolean }) {
                   </thead>
                   <tbody>
                     {active.data.items.map((i) => (
-                      <tr key={i.version_public_id} className="border-t border-default">
+                      <tr key={i.version_public_id} className="border-t border-border">
                         <th scope="row" className="py-1 pr-4 text-left font-medium [overflow-wrap:anywhere]">{i.title}</th>
                         <td className="py-1 pr-4">{i.version}</td>
                         <td className="py-1 pr-4">{i.source_type}</td>
@@ -173,7 +173,7 @@ function EnvironmentIdentity({ env }: { env: KnowledgeEnvironment }) {
             </thead>
             <tbody>
               {env.collections.map((c) => (
-                <tr key={c.collection_id} className="border-t border-default">
+                <tr key={c.collection_id} className="border-t border-border">
                   <th scope="row" className="py-1 pr-4 text-left font-medium">{c.collection_id}</th>
                   <td className="py-1 pr-4">{COLLECTION_LAYER_LABEL[c.role] ?? "Governed"}</td>
                   <td className="py-1 pr-4">{c.chunk_count ?? "unreadable"}</td>

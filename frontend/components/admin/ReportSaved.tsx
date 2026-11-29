@@ -110,7 +110,7 @@ export function SavedReports({ family, list, definition, loaded, onLoad, onChang
       {list.items.length === 0 ? <p className="text-sm text-muted">No saved reports yet.</p> : (
         <ul className="grid gap-2">
           {list.items.map((s) => (
-            <li key={s.id} className="grid gap-1 rounded border border-default p-2">
+            <li key={s.id} className="grid gap-1 rounded border border-border p-2">
               <div className="flex flex-wrap items-center gap-2">
                 {renaming?.id === s.id ? (
                   <form className="flex flex-wrap items-center gap-2" onSubmit={(e) => { e.preventDefault(); rename(s, renaming.value); }}>
@@ -147,7 +147,7 @@ export function SavedReports({ family, list, definition, loaded, onLoad, onChang
           ))}
         </ul>
       )}
-      <form onSubmit={create} className="grid gap-2 border-t border-default pt-2">
+      <form onSubmit={create} className="grid gap-2 border-t border-border pt-2">
         <h3 className="text-sm font-semibold">Save the current definition</h3>
         <div className="flex flex-wrap items-end gap-3">
           <label className="grid gap-1 text-sm">Name (3 to 60 characters)

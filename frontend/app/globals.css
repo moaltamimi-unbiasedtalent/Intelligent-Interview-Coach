@@ -14,22 +14,86 @@
   --surface: #ffffff;
   --surface-2: #efefec;
   --muted: #5f626a;
+  /* Decorative hairline (cards, section rules, table lines). Not a control boundary. */
   --border: #e4e4e0;
+  /* Boundary of an interactive control (input, select, outline button). Meets WCAG 1.4.11 (>= 3:1). */
+  --border-strong: #86898f;
   --accent: #1a5e63;
   --accent-foreground: #ffffff;
   --secondary: #c9bba0;
-  --success: #2e7d4f;
-  --warning: #a66412;
+  /* Foreground for text placed on `--secondary`; separate so dark mode never relies on a fixed ink. */
+  --secondary-foreground: #3a3324;
+  --success: #2a7148;
+  --warning: #8a5209;
   --danger: #a83246;
   --brand-lavender: #e9e2f0;
   --brand-peach: #f4cdb9;
   --brand-mint: #dbe9e4;
+  /* Marketing editorial palette (public pages). Light values are the original brand colours;
+     each has a dark counterpart so a dark-mode visitor never gets a full-brightness panel. */
+  --brand-cream: #f2ebe4;
+  --brand-paper: #f7f7f5;
+  --brand-ink: #173f42;
+  --brand-ink-muted: #43595a;
+  --brand-ink-soft: #5f6667;
+  --brand-deep: #183f42;
+  --brand-deep-2: #102f31;
+  --brand-plum: #6f5687;
+  --brand-plum-strong: #725b83;
+  --brand-plum-line: #d4c7df;
+  --brand-lavender-strong: #bca6cb;
+  --brand-mint-soft: #d4e5df;
+  --brand-mint-line: #a9d7cd;
+  --brand-mint-on-deep: #a8dbb8;
+  --brand-teal-muted: #39595a;
+  --brand-peach-strong: #d96f4e;
+  --brand-peach-strong-alt: #d97d5c;
+  --brand-peach-soft: #f1a886;
+  /* Text/glyph colour used ON an always-dark brand panel: never flips with the theme. */
+  --brand-peach-on-deep: #f4cdb9;
   --shadow: 0 1px 2px rgba(16, 17, 20, 0.04), 0 8px 24px rgba(16, 17, 20, 0.06);
   --font-sans: var(--font-inter), system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
 }
 
-:root[data-theme="dark"],
-:root:not([data-theme="light"]) {
+/* The dark token block is defined once (custom properties inherit into the media query too). */
+:root[data-theme="dark"] {
+  --background: #131414;
+  --foreground: #f0f0ee;
+  --surface: #1b1c1d;
+  --surface-2: #232424;
+  --muted: #a5a7ac;
+  --border: #2e2f2e;
+  --border-strong: #70737a;
+  --accent: #63c0c2;
+  --accent-foreground: #05201f;
+  --secondary: #5a5342;
+  --secondary-foreground: #f4efe6;
+  --success: #6fbf8e;
+  --warning: #e0a758;
+  --danger: #e58794;
+  --brand-lavender: #302a36;
+  --brand-peach: #3b2b27;
+  --brand-mint: #203330;
+  --brand-cream: #20211f;
+  --brand-paper: #16171a;
+  --brand-ink: #e9f2f0;
+  --brand-ink-muted: #b9c6c4;
+  --brand-ink-soft: #b0b9b8;
+  --brand-deep: #0e2628;
+  --brand-deep-2: #08191a;
+  --brand-plum: #c3aad6;
+  --brand-plum-strong: #a48bbb;
+  --brand-plum-line: #4a3f56;
+  --brand-lavender-strong: #6d5b7d;
+  --brand-mint-soft: #213330;
+  --brand-mint-line: #86c9bd;
+  --brand-mint-on-deep: #a8dbb8;
+  --brand-teal-muted: #9dc0c0;
+  --brand-peach-strong: #ee8a66;
+  --brand-peach-strong-alt: #ee8a66;
+  --brand-peach-soft: #f1a886;
+  --brand-peach-on-deep: #f4cdb9;
+  --shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 8px 24px rgba(0, 0, 0, 0.35);
 }
 
 @media (prefers-color-scheme: dark) {
@@ -40,36 +104,37 @@
     --surface-2: #232424;
     --muted: #a5a7ac;
     --border: #2e2f2e;
+    --border-strong: #70737a;
     --accent: #63c0c2;
     --accent-foreground: #05201f;
     --secondary: #5a5342;
+    --secondary-foreground: #f4efe6;
     --success: #6fbf8e;
     --warning: #e0a758;
     --danger: #e58794;
     --brand-lavender: #302a36;
     --brand-peach: #3b2b27;
     --brand-mint: #203330;
+    --brand-cream: #20211f;
+    --brand-paper: #16171a;
+    --brand-ink: #e9f2f0;
+    --brand-ink-muted: #b9c6c4;
+    --brand-ink-soft: #b0b9b8;
+    --brand-deep: #0e2628;
+    --brand-deep-2: #08191a;
+    --brand-plum: #c3aad6;
+    --brand-plum-strong: #a48bbb;
+    --brand-plum-line: #4a3f56;
+    --brand-lavender-strong: #6d5b7d;
+    --brand-mint-soft: #213330;
+    --brand-mint-line: #86c9bd;
+    --brand-mint-on-deep: #a8dbb8;
+    --brand-teal-muted: #9dc0c0;
+    --brand-peach-strong: #ee8a66;
+    --brand-peach-strong-alt: #ee8a66;
+    --brand-peach-soft: #f1a886;
     --shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 8px 24px rgba(0, 0, 0, 0.35);
   }
-}
-
-:root[data-theme="dark"] {
-  --background: #131414;
-  --foreground: #f0f0ee;
-  --surface: #1b1c1d;
-  --surface-2: #232424;
-  --muted: #a5a7ac;
-  --border: #2e2f2e;
-  --accent: #63c0c2;
-  --accent-foreground: #05201f;
-  --secondary: #5a5342;
-  --success: #6fbf8e;
-  --warning: #e0a758;
-  --danger: #e58794;
-  --brand-lavender: #302a36;
-  --brand-peach: #3b2b27;
-  --brand-mint: #203330;
-  --shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 8px 24px rgba(0, 0, 0, 0.35);
 }
 
 @layer base {
@@ -95,6 +160,22 @@
   }
   ::selection {
     background: color-mix(in srgb, var(--accent) 22%, transparent);
+  }
+  /*
+   * WCAG 2.5.8 (target size, minimum): a text link that is its own target needs a 24x24 CSS px
+   * hit area. Citation links inside a sentence keep the inline exception; footer columns and
+   * header navigation are standalone targets, so they get the minimum height here once,
+   * instead of a per-component override.
+   */
+  footer li > a,
+  header nav > a {
+    display: inline-flex;
+    min-height: 24px;
+    align-items: center;
+  }
+  /* Disclosure summaries are standalone targets too; the padding keeps the marker aligned. */
+  details > summary {
+    padding-block: 4px;
   }
 }
 

@@ -119,7 +119,7 @@ export function SupportHome() {
                 onChange={(e) => setCategory(e.target.value as SupportCategory | "")}
                 aria-invalid={errors.category ? true : undefined}
                 aria-describedby={describedBy("support-category", errors.category)}
-                className="min-h-[44px] w-full rounded-lg border border-border bg-surface px-3 text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent"
+                className="min-h-[44px] w-full rounded-lg border border-border-strong bg-surface px-3 text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent"
               >
                 <option value="">{t("support.categoryPlaceholder")}</option>
                 {SUPPORT_CATEGORIES.map((c) => (

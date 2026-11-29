@@ -56,7 +56,7 @@ function Body() {
             ))}
             <Panel title="Not configurable here">
               <p className="text-xs text-muted">These deployment settings are deliberately not feature flags: credentials, security, integrations, billing, AI and entitlements are owned elsewhere.</p>
-              <ul className="grid gap-1 text-sm">
+              <ul className="grid min-w-0 gap-1 text-sm [overflow-wrap:anywhere]">
                 {Object.entries(data.data.not_mutable).map(([k, v]) => <li key={k}><strong>{k}</strong>: {v}</li>)}
               </ul>
             </Panel>

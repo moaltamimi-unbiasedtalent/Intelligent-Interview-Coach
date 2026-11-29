@@ -104,7 +104,7 @@ function Body({ id }: { id: string }) {
           <Panel title="Evaluations">
             <p className="text-xs text-muted">A deterministic check of this exact content against the real resolution code. It evidences that the configuration is safe and consistent. It is not a measure of live answer quality, and no live model is called.</p>
             {cfg.data.evaluations.length === 0 ? <p className="text-sm text-muted">Not evaluated yet.</p> : cfg.data.evaluations.map((e) => (
-              <div key={e.public_id} className="rounded border border-default p-3">
+              <div key={e.public_id} className="rounded border border-border p-3">
                 <p className="text-sm"><StatusLabel tone={e.status === "passed" ? "ok" : e.status === "failed" || e.status === "error" ? "warn" : "neutral"}>{label(e.status)}</StatusLabel>{" "}
                   Hash <span className="font-mono text-xs">{shortHash(e.content_hash)}</span>{e.content_hash === cfg.data.content_hash ? " (matches this content)" : " (does not match this content)"} · {e.evaluator_version} · live calls: {e.live_calls}</p>
                 {e.failure_category ? <p className="text-sm">Failure category: {label(e.failure_category)}</p> : null}
@@ -187,7 +187,7 @@ function Settings({ v }: { v: AIVersionDetail }) {
           <thead><tr className="text-xs text-muted">{["Operation", ...Object.values(TUNABLE_LABEL)].map((c) => <th key={c} scope="col" className="py-1 pr-4 font-medium">{c}</th>)}</tr></thead>
           <tbody>
             {Object.entries(v.settings.operations).map(([op, t]) => (
-              <tr key={op} className="border-t border-default">
+              <tr key={op} className="border-t border-border">
                 <th scope="row" className="py-1 pr-4 text-left font-medium">{label(op)}</th>
                 {Object.keys(TUNABLE_LABEL).map((k) => <td key={k} className="py-1 pr-4">{t[k] === null || t[k] === undefined ? "Inherit runtime default" : `Override: ${t[k]}`}</td>)}
               </tr>
@@ -241,7 +241,7 @@ function Editor({ v, catalogue, onSaved }: { v: AIVersionDetail; catalogue: AICa
           <thead><tr className="text-xs text-muted"><th scope="col" className="py-1 pr-4 font-medium">Operation</th>{Object.values(TUNABLE_LABEL).map((c) => <th key={c} scope="col" className="py-1 pr-4 font-medium">{c}</th>)}</tr></thead>
           <tbody>
             {Object.entries(ops).map(([op, t]) => (
-              <tr key={op} className="border-t border-default">
+              <tr key={op} className="border-t border-border">
                 <th scope="row" className="py-1 pr-4 text-left font-medium">{label(op)}</th>
                 {Object.keys(TUNABLE_LABEL).map((k) => (
                   <td key={k} className="py-1 pr-4 align-top">

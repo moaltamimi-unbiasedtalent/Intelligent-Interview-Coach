@@ -85,7 +85,7 @@ function Body() {
                   </thead>
                   <tbody>
                     {loaded.data.items.map((r) => (
-                      <tr key={r.source_public_id} className="border-t border-default">
+                      <tr key={r.source_public_id} className="border-t border-border">
                         <th scope="row" className="py-1 pr-4 text-left font-medium [overflow-wrap:anywhere]">
                           <Link href={`/admin/knowledge/${r.source_public_id}`} className="underline underline-offset-2">{r.title}</Link>
                           <span className="block text-xs font-normal text-muted">{r.publisher || "Publisher not recorded"}</span>
@@ -138,7 +138,7 @@ function CuratedCorpusPanel() {
               </thead>
               <tbody>
                 {curated.data.sources.map((r) => (
-                  <tr key={r.source_id} className="border-t border-default">
+                  <tr key={r.source_id} className="border-t border-border">
                     <th scope="row" className="py-1 pr-4 text-left font-medium [overflow-wrap:anywhere]">
                       {r.title}
                       {r.source_url ? <span className="block text-xs font-normal text-muted">{r.source_url}</span> : null}

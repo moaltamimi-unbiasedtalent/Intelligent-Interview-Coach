@@ -54,6 +54,8 @@ export const messages = {
     forbidden: "You don’t have access to that.",
     accessDeniedTitle: "Access denied",
     notFound: "We couldn’t find what you were looking for.",
+    pageNotFoundTitle: "Page not found",
+    backToApp: "Go to Ask4Mo",
     validationError: "Please check the information and try again.",
     conflict: "This is already being processed. Please wait a moment and try again.",
     retry: "Try again",

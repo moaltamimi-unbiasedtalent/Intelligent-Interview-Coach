@@ -233,7 +233,7 @@ export function DataPrivacyCenter() {
   const excluded = ["excFiles", "excAudit", "excOthers", "excInternal", "excSupportNotes", "excPreparationContent"];
   const retention = ["retentionActive", "retentionDelete", "retentionSecurity", "retentionProviders"];
   const accountDeleted = ["accDelOpportunities", "accDelDocuments", "accDelMemories", "accDelInterviews", "accDelSharing", "accDelAccount"];
-  const linkCls = "inline-flex min-h-[44px] items-center rounded border border-border px-3 text-sm font-semibold text-foreground hover:bg-surface-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2";
+  const linkCls = "inline-flex min-h-[44px] items-center rounded border border-border-strong px-3 text-sm font-semibold text-foreground hover:bg-surface-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2";
 
   const dialogOpen = (pending !== null && dialogCopy !== null) || accountOpen;
 
