@@ -39,7 +39,7 @@ export function ResearchEvidence() {
                 href={GOV_EVALUATION_URL}
                 target="_blank"
                 rel="noreferrer"
-                className="mt-5 inline-flex text-sm font-semibold underline decoration-brand-peach-soft decoration-2 underline-offset-4"
+                className="hit-44 mt-5 inline-flex text-sm font-semibold underline decoration-brand-peach-soft decoration-2 underline-offset-4"
               >
                 {t("researchEvidence.govSource")} ↗
               </a>
@@ -53,7 +53,7 @@ export function ResearchEvidence() {
                 href={VIDEO_INTERVIEW_STUDY_URL}
                 target="_blank"
                 rel="noreferrer"
-                className="mt-5 inline-flex text-sm font-semibold underline decoration-brand-peach-strong-alt decoration-2 underline-offset-4"
+                className="hit-44 mt-5 inline-flex text-sm font-semibold underline decoration-brand-peach-strong-alt decoration-2 underline-offset-4"
               >
                 {t("researchEvidence.studySource")} ↗
               </a>
@@ -63,7 +63,7 @@ export function ResearchEvidence() {
 
         <div className="mt-8 flex flex-col gap-4 border-t border-brand-ink/15 pt-6 text-sm text-brand-ink-muted md:flex-row md:items-center md:justify-between">
           <p className="max-w-3xl">{t("researchEvidence.caveat")}</p>
-          <Link href="/product#how-it-works" className="shrink-0 font-semibold text-brand-ink underline decoration-brand-peach-strong decoration-2 underline-offset-4">
+          <Link href="/product#how-it-works" className="hit-44 inline-flex min-h-[24px] shrink-0 items-center font-semibold text-brand-ink underline decoration-brand-peach-strong decoration-2 underline-offset-4">
             {t("researchEvidence.cta")} →
           </Link>
         </div>

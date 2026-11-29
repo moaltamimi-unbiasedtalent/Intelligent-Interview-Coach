@@ -149,3 +149,56 @@ These values supersede the token table in the Round 1 report (which records the 
 | Real iOS/Android soft-keyboard behaviour | `inputMode`/`type`/16px fields verified in the DOM; no physical device. |
 | OIDC sign-in screens | Provider not configured. |
 | Admin destructive flows requiring two-person approval | Reviewed read-only under a temporary local admin fixture. |
+
+---
+
+## 6. Regression Test Coverage Matrix
+
+The permanent guard is a deterministic Playwright + `@axe-core/playwright` suite in
+`frontend/tests/ui-ux-regression/`, run by `npm run test:ui-ux` (and wired as the
+`ui-ux-regression` job in `.github/workflows/e2e.yml`). It needs **no backend**: every
+`/api/v1/**` call is fulfilled in the browser, so each scanned page is identical in local and CI runs.
+
+- **Config:** `frontend/playwright.ui-ux.config.ts` - one worker, no retries, production build on
+  `:3102`, `BASE_URL=...` to reuse an already-running server.
+- **Axe tags:** `wcag2a`, `wcag2aa`, `wcag21aa`, `wcag22aa` plus the `color-contrast-enhanced`
+  rule (AAA) on every route in both themes, and on open menus and the confirmation dialog.
+- **115 tests, run twice back to back with 115/115 passing both times** (no flakes).
+
+| Finding | Spec | Test |
+|---|---|---|
+| R1 C-01 (404 invisible in dark) | `axe-parity.spec.ts` | `unknown route (404) › the not-found page is themed, localized and accessible in both themes` |
+| R1 C-02 (avatar 1.64:1) | `axe-parity.spec.ts`, `theme-resilience.spec.ts` | every app route's `color-contrast` + `color-contrast-enhanced`; `dark surfaces › /prepare ...` |
+| R1 H-01 (1.19:1 control borders) | `tokens-and-forms.spec.ts` | `control boundaries › form controls and outlined buttons keep a >= 3:1 boundary (light/dark)` |
+| R1 H-02 (status text < 4.5) | `axe-parity.spec.ts` | `color-contrast` / `color-contrast-enhanced` on `/opportunities`, `/admin/users`, `/admin/jobs` |
+| R1 H-03 (header 364px at 320) | `layout.spec.ts` | `layout @ mobile/tablet/desktop › ... does not scroll horizontally (light/dark)` |
+| R1 H-04 (admin 544px at 320) | `layout.spec.ts` | the same matrix includes `/admin/jobs` |
+| R1 H-05 (menus had no focus ring) | `keyboard.spec.ts` | `every header control shows a visible, unobscured focus ring` |
+| R1 H-06 (10x10 carousel dots) | `layout.spec.ts` | `all visible controls meet the 24x24 floor on / (light/dark)` |
+| R1 M-01 (16-20px targets) | `layout.spec.ts` | `24x24 floor on /` and `on /prepare` |
+| R1 M-02 (hardcoded marketing palette) | `theme-resilience.spec.ts` | `dark surfaces › / , /pricing ... no pure-white container background` |
+| R1 M-03 (account menu arrows) | `keyboard.spec.ts`, `axe-parity.spec.ts` | `account menu: Escape closes and restores focus`; `header menus ... accessible in both themes` |
+| R1 M-04 (tab selected state) | `keyboard.spec.ts` | `the mobile tab set follows the WAI-ARIA tabs pattern` (`aria-selected` after ArrowRight) |
+| R1 M-07 (bottom-nav labels collided) | `layout.spec.ts`, `axe-parity.spec.ts` | `layout @ mobile ... does not scroll horizontally`; full axe scan at 360px viewport |
+| R2 C-01 (long identifier overflow) | `layout.spec.ts` | `a 200-character unbroken title wraps instead of widening the page` |
+| R2 H-01 (measure + leading) | `tokens-and-forms.spec.ts` | `typography › prose stays within 75 characters and 1.5 leading (light/dark)` |
+| R2 H-02 (AAA contrast) | `axe-parity.spec.ts` | `color-contrast-enhanced` on every route in both themes (62 scans) |
+| R2 H-03 (44px targets) | `layout.spec.ts` | `primary mobile chrome meets 44x44 (light/dark)` (hit-area aware) |
+| R2 H-04 (forced colors) | `tokens-and-forms.spec.ts` | `forced colors: focus ring is a 3px system outline and shadows are removed` |
+| R2 H-05 (form attributes) | `tokens-and-forms.spec.ts` | `auth fields declare their purpose and keyboard type`; `free-text goals opt out of browser autofill` |
+| R2 H-06 (submit-time validation focus) | `tokens-and-forms.spec.ts` | `registering with empty required fields focuses the first invalid field` |
+| R2 M-01 (85ch paragraphs) | `tokens-and-forms.spec.ts` | same measure test (widest prose 75ch) |
+| R2 M-02 (tabular numerals) | `tokens-and-forms.spec.ts` | `numeric table cells and definitions use tabular figures` |
+| R2 M-03 (`text-wrap`) | `tokens-and-forms.spec.ts` | `headings use balanced wrapping and body copy uses pretty wrapping` |
+| R2 M-04 (`window.confirm` dialogs) | `keyboard.spec.ts` | `confirmation dialog: focus starts on Cancel, Escape cancels and returns to the trigger`; `Tab is trapped inside the confirmation dialog` |
+| R2 M-06 (skeleton under reduced motion) | `keyboard.spec.ts` | `reduced motion › animations and transitions collapse to ~0s` |
+| R2 M-07 (dark glare) | `theme-resilience.spec.ts` | `dark surfaces › ... no pure-white container background` |
+| R2 M-08 (z-index scale) | `tokens-and-forms.spec.ts` | `z-index scale › no element uses a z-index outside the documented scale` |
+| R2 M-09 (`prefers-contrast`) | `tokens-and-forms.spec.ts` | `increased contrast strengthens borders and secondary ink` |
+| R2 M-10 (16px mobile fields) | `tokens-and-forms.spec.ts` | `mobile fields render at 16px so iOS does not zoom on focus` |
+| Loading / error / slow states | `theme-resilience.spec.ts` | `a slow read shows a labelled loading state`, `a failed read is announced ... does not shift the layout` (CLS < 0.1), `the sign-in submit locks while the request is in flight` |
+| Theme persistence | `theme-resilience.spec.ts` | `the chosen theme survives a reload and the toggle flips it back` |
+
+Not asserted by Playwright (reviewed, visual-only): the tactile press animation (R2-M-05), the active
+admin form frame (R1-M-05, requires a mutating operator flow), and the journey hint clamp (R2-M-11).
+They are covered by the Round 2 source review and the deterministic `scripts/audit-ui-r2.mjs` harness.
