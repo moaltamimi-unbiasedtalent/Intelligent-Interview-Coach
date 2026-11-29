@@ -55,7 +55,7 @@ export function ActionDialog({
       {askReason ? (
         <label className="grid gap-1 text-xs text-muted">
           {reasonRequired ? "Reason (required, recorded in the audit log)" : "Reason (optional, recorded in the audit log)"}
-          <input className={field} value={reason} maxLength={200} onChange={(e) => setReason(e.target.value)} />
+          <input className={field} autoComplete="off" value={reason} maxLength={200} onChange={(e) => setReason(e.target.value)} />
         </label>
       ) : null}
     </ConfirmDialogBase>

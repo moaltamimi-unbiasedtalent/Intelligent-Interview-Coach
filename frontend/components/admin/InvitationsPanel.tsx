@@ -71,11 +71,11 @@ export function InvitationsPanel() {
           <form onSubmit={issue} className="flex flex-wrap items-end gap-3" aria-label="Issue an invitation">
             <label className="grid gap-1 text-xs text-muted">
               Valid for (days, 1 to 30)
-              <input className={field} type="number" min={1} max={30} value={days} onChange={(e) => setDays(e.target.value)} />
+              <input className={field} autoComplete="off" type="number" inputMode="numeric" min={1} max={30} value={days} onChange={(e) => setDays(e.target.value)} />
             </label>
             <label className="grid gap-1 text-xs text-muted">
               Only this email can use it (optional)
-              <input className={field} type="email" value={email} maxLength={320} autoComplete="off" onChange={(e) => setEmail(e.target.value)} />
+              <input className={field} type="email" inputMode="email" value={email} maxLength={320} autoComplete="off" onChange={(e) => setEmail(e.target.value)} />
             </label>
             <button type="submit" className={btn} disabled={busy}>{busy ? "Issuing..." : "Issue invitation"}</button>
           </form>

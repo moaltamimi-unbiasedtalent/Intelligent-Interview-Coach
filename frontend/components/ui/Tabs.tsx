@@ -48,7 +48,7 @@ export function Tabs({ items, className }: { items: TabItem[]; className?: strin
               tabIndex={selected ? 0 : -1}
               onClick={() => setActive(item.id)}
               className={cn(
-                "min-h-[40px] rounded-full px-4 text-sm font-semibold transition-colors",
+                "min-h-[44px] rounded-full px-4 text-sm font-semibold transition-colors",
                 selected ? "bg-surface text-foreground shadow-soft ring-1 ring-border-strong" : "text-muted",
               )}
             >

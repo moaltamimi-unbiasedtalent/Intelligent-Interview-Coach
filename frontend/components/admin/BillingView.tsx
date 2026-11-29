@@ -275,23 +275,23 @@ function PriceDialog({ plan, onClose, onDone }: { plan: BillingPlanTerms; onClos
     <ActiveFormPanel title={`Propose mock terms: ${plan.plan_name} (version ${plan.plan_version})`} onClose={onClose}>
       <form onSubmit={submit} className="grid gap-3 sm:grid-cols-2" aria-label="Propose mock commercial terms">
         <label className="grid gap-1 text-xs text-muted">Amount in minor units
-          <input className={field} inputMode="numeric" value={v.amount} onChange={set("amount")} required aria-describedby="terms-amount-preview" />
+          <input className={field} autoComplete="off" inputMode="numeric" value={v.amount} onChange={set("amount")} required aria-describedby="terms-amount-preview" />
           <span id="terms-amount-preview" className="text-xs">{/^\d{1,9}$/.test(v.amount) ? `Shown to administrators as ${money(Number(v.amount), v.currency.trim().toUpperCase() || "EUR")}` : "Whole minor units, for example 1099 means 10.99"}</span>
         </label>
         <label className="grid gap-1 text-xs text-muted">Currency (three letters, metadata only)
-          <input className={field} value={v.currency} onChange={set("currency")} maxLength={3} required />
+          <input className={field} autoComplete="off" value={v.currency} onChange={set("currency")} maxLength={3} required />
         </label>
         <label className="grid gap-1 text-xs text-muted">Billing interval
           <select className={field} value={v.interval} onChange={set("interval")}><option value="month">Month</option><option value="year">Year</option></select>
         </label>
         <label className="grid gap-1 text-xs text-muted">Trial days (optional, metadata only)
-          <input className={field} inputMode="numeric" value={v.trial} onChange={set("trial")} />
+          <input className={field} autoComplete="off" inputMode="numeric" value={v.trial} onChange={set("trial")} />
         </label>
         <label className="grid gap-1 text-xs text-muted">Visibility (catalogue only; nothing is purchasable)
           <select className={field} value={v.visibility} onChange={set("visibility")}><option value="public">Public</option><option value="private">Private</option><option value="internal">Internal</option></select>
         </label>
         <label className="grid gap-1 text-xs text-muted">Reason
-          <input className={field} value={v.reason} onChange={set("reason")} maxLength={300} required />
+          <input className={field} autoComplete="off" value={v.reason} onChange={set("reason")} maxLength={300} required />
         </label>
         <div className="sm:col-span-2 grid gap-2">
           <p className="text-xs text-muted">Changing mock commercial terms does not charge users and does not change entitlements. A different administrator must approve.</p>
@@ -329,11 +329,11 @@ function RefundDialog({ payment, onClose, onDone }: { payment: BillingPayment; o
       <form onSubmit={submit} className="grid gap-3 sm:grid-cols-2" aria-label="Request a mock refund">
         <p className="sm:col-span-2 text-sm">Original amount {money(payment.amount_minor, payment.currency)}; refundable {money(payment.refundable_minor, payment.currency)}. Mock refund — no real money moves.</p>
         <label className="grid gap-1 text-xs text-muted">Refund amount in minor units ({payment.currency})
-          <input className={field} inputMode="numeric" value={amount} onChange={(e) => setAmount(e.target.value)} required aria-describedby="refund-amount-preview" />
+          <input className={field} autoComplete="off" inputMode="numeric" value={amount} onChange={(e) => setAmount(e.target.value)} required aria-describedby="refund-amount-preview" />
           <span id="refund-amount-preview" className="text-xs">{/^\d{1,9}$/.test(amount) ? `Equals ${money(Number(amount), payment.currency)}` : "Whole minor units, for example 1099 means 10.99"}</span>
         </label>
         <label className="grid gap-1 text-xs text-muted">Reason
-          <input className={field} value={reason} onChange={(e) => setReason(e.target.value)} maxLength={300} required />
+          <input className={field} autoComplete="off" value={reason} onChange={(e) => setReason(e.target.value)} maxLength={300} required />
         </label>
         <div className="sm:col-span-2 grid gap-2">
           {error ? <p role="alert" className="text-sm">{error}</p> : null}

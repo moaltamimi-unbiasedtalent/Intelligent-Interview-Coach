@@ -150,7 +150,7 @@ export function AdminNavShell({ children }: { children: ReactNode }) {
                   <li key={`${i}-${c.label}`} className="flex items-center gap-1">
                     {i > 0 ? <span aria-hidden="true">/</span> : null}
                     {c.href && !last ? (
-                      <Link href={c.href} className={"inline-flex min-h-[24px] items-center rounded-[4px] underline-offset-2 hover:text-foreground hover:underline " + FOCUS}>{c.label}</Link>
+                      <Link href={c.href} className={"hit-44 inline-flex min-h-[24px] items-center rounded-[4px] underline-offset-2 hover:text-foreground hover:underline " + FOCUS}>{c.label}</Link>
                     ) : (
                       <span aria-current={last ? "page" : undefined} className={last ? "font-medium text-foreground" : undefined}>{c.label}</span>
                     )}

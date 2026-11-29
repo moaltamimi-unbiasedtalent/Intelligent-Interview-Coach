@@ -132,6 +132,7 @@ export function SupportHome() {
               <label htmlFor="support-subject" className="text-sm font-medium">{t("support.subjectLabel")}</label>
               <Input
                 id="support-subject"
+                autoComplete="off"
                 value={subject}
                 onChange={(e) => setSubject(e.target.value)}
                 aria-invalid={errors.subject ? true : undefined}
@@ -144,6 +145,7 @@ export function SupportHome() {
               <p id="support-message-hint" className="text-xs text-muted">{t("support.messageHint")}</p>
               <Textarea
                 id="support-message"
+                autoComplete="off"
                 value={message}
                 onChange={(e) => setMessage(e.target.value)}
                 aria-invalid={errors.message ? true : undefined}
@@ -154,7 +156,7 @@ export function SupportHome() {
             <div className="grid gap-1">
               <label htmlFor="support-request-id" className="text-sm font-medium">{t("support.requestIdLabel")}</label>
               <p id="support-request-id-hint" className="text-xs text-muted">{t("support.requestIdHint")}</p>
-              <Input id="support-request-id" value={requestId} onChange={(e) => setRequestId(e.target.value)} aria-describedby="support-request-id-hint" maxLength={64} />
+              <Input id="support-request-id" value={requestId} onChange={(e) => setRequestId(e.target.value)} aria-describedby="support-request-id-hint" maxLength={64} spellCheck={false} />
             </div>
             {submitError ? <p role="alert" className="text-sm text-danger">{submitError}</p> : null}
             <div>

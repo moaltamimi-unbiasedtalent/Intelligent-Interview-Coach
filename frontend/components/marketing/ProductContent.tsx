@@ -95,7 +95,7 @@ export function ProductContent() {
               <article key={title} className={index === 0 ? "rounded-[1.5rem] bg-brand-peach p-6 text-brand-ink sm:row-span-2" : "rounded-[1.5rem] bg-white/10 p-6"}>
                 <MarketingIcon name={icon} className={index === 0 ? "h-7 w-7 text-brand-ink" : "h-7 w-7 text-brand-mint-line"} />
                 <h3 className="mt-8 text-xl font-bold">{t(title)}</h3>
-                <p className={index === 0 ? "mt-3 text-sm leading-relaxed text-brand-ink-muted" : "mt-3 text-sm leading-relaxed text-white/70"}>{t(body)}</p>
+                <p className={index === 0 ? "mt-3 text-sm leading-relaxed text-brand-ink-muted" : "mt-3 text-sm leading-relaxed text-white/90"}>{t(body)}</p>
               </article>
             ))}
           </div>

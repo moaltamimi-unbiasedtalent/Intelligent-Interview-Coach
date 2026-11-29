@@ -48,7 +48,7 @@ function Body() {
               <form onSubmit={submit} className="flex flex-wrap items-end gap-3" role="search" aria-label="Filter knowledge sources">
                 <label className="grid gap-1 text-xs text-muted">
                   Search by name, publisher or reference
-                  <input className={field} value={draft.q ?? ""} onChange={set("q")} maxLength={80} />
+                  <input className={field} autoComplete="off" value={draft.q ?? ""} onChange={set("q")} maxLength={80} />
                 </label>
                 <Select name="State" value={draft.state} options={meta.data.states.map((s) => [s, stateText(s)])} onChange={set("state")} />
                 <Select name="Language" value={draft.language} options={meta.data.languages.map((l) => [l, l])} onChange={set("language")} />

@@ -9,7 +9,7 @@ export function AboutContent() {
   const t = useT();
   return (
     <div className="mx-auto max-w-content px-4 py-12 md:py-16">
-      <header className="mx-auto max-w-3xl text-center">
+      <header className="mx-auto max-w-reading text-center">
         <p className="text-xs font-semibold uppercase tracking-[0.18em] text-accent">{t("common.tagline")}</p>
         <h1 className="mt-3 text-4xl font-bold tracking-tight md:text-6xl">{t("about.pageTitle")}</h1>
         <p className="mx-auto mt-5 max-w-2xl text-lg leading-relaxed text-muted">{t("about.lead")}</p>
@@ -47,12 +47,12 @@ export function AboutContent() {
         <div className="rounded-[1.5rem] border border-border bg-surface p-6 shadow-sm">
           <h2 className="text-xl font-bold">{t("marketing.trustTitle")}</h2>
           <p className="mt-3 leading-relaxed text-muted">{t("about.trust")}</p>
-          <a href="/trust" className="mt-5 inline-flex min-h-[24px] items-center text-sm font-semibold text-accent underline">{t("marketing.navTrust")} &rarr;</a>
+          <a href="/trust" className="mt-5 hit-44 inline-flex min-h-[24px] min-w-[44px] items-center justify-center text-sm font-semibold text-accent underline">{t("marketing.navTrust")} &rarr;</a>
         </div>
         <div className="rounded-[1.5rem] bg-brand-lavender p-6 text-brand-ink">
           <h2 className="text-xl font-bold">{t("marketing.footerAi")}</h2>
           <p className="mt-3 leading-relaxed text-brand-ink-muted">{t("about.capstone")}</p>
-          <a href="/ai-transparency" className="mt-5 inline-flex min-h-[24px] items-center text-sm font-semibold underline">{t("marketing.footerAi")} &rarr;</a>
+          <a href="/ai-transparency" className="mt-5 hit-44 inline-flex min-h-[24px] min-w-[44px] items-center justify-center text-sm font-semibold underline">{t("marketing.footerAi")} &rarr;</a>
         </div>
       </section>
 

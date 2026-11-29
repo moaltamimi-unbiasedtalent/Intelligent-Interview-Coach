@@ -48,12 +48,14 @@ export function HomeEntry() {
           value={value}
           onChange={(e) => setValue(e.target.value)}
           placeholder={t("home.goalPlaceholder")}
+          autoComplete="off"
+          spellCheck
           className="border-0 bg-transparent shadow-none focus-visible:outline-none"
         />
         <Button type="submit" disabled={!canStart} className="shrink-0 whitespace-nowrap">{t("home.askMo")}</Button>
       </form>
       <div className="mt-3 flex flex-wrap gap-x-5 gap-y-2 text-sm">
-        <button type="button" onClick={() => shortcut("job_description")} className="inline-flex min-h-[24px] items-center text-muted hover:text-foreground">
+        <button type="button" onClick={() => shortcut("job_description")} className="hit-44 inline-flex min-h-[24px] items-center text-muted hover:text-foreground">
           ＋ {t("home.pasteJobDescription")}
         </button>
         <button type="button" onClick={() => shortcut("candidate_background")} className="inline-flex min-h-[24px] items-center text-muted hover:text-foreground">

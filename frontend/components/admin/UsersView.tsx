@@ -42,7 +42,7 @@ function Body() {
         <form onSubmit={submit} className="flex flex-wrap items-end gap-3" role="search" aria-label="Search accounts">
           <label className="grid gap-1 text-xs text-muted">
             Email or account id
-            <input className={field} value={draft.q ?? ""} onChange={set("q")} maxLength={320} />
+            <input className={field} autoComplete="off" value={draft.q ?? ""} onChange={set("q")} maxLength={320} />
           </label>
           <Select label="Status" value={draft.status} options={STATUSES} onChange={set("status")} />
           <Select label="Role" value={draft.role} options={ROLES} onChange={set("role")} />

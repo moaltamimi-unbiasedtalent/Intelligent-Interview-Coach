@@ -123,10 +123,10 @@ function Body() {
                     ))}
                   </div>
                   <label className="grid gap-1 text-xs text-muted">Speech to text timeout (seconds, 5 to 120)
-                    <input type="number" className={field} min={5} max={120} value={draft.stt_timeout_seconds} onChange={(e) => setDraft({ ...draft, stt_timeout_seconds: Number(e.target.value) })} />
+                    <input type="number" inputMode="numeric" autoComplete="off" className={field} min={5} max={120} value={draft.stt_timeout_seconds} onChange={(e) => setDraft({ ...draft, stt_timeout_seconds: Number(e.target.value) })} />
                   </label>
                   <label className="grid gap-1 text-xs text-muted">Text to speech timeout (seconds, 5 to 60)
-                    <input type="number" className={field} min={5} max={60} value={draft.tts_timeout_seconds} onChange={(e) => setDraft({ ...draft, tts_timeout_seconds: Number(e.target.value) })} />
+                    <input type="number" inputMode="numeric" autoComplete="off" className={field} min={5} max={60} value={draft.tts_timeout_seconds} onChange={(e) => setDraft({ ...draft, tts_timeout_seconds: Number(e.target.value) })} />
                   </label>
                 </fieldset>
                 {canManage ? (

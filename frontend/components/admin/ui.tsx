@@ -57,7 +57,7 @@ export function Stat({ label, value }: { label: string; value: unknown }) {
     <Card>
       <CardBody>
         <p className="text-xs text-muted">{label}</p>
-        <p className="text-xl font-semibold">{value === undefined || value === null ? "Not available" : String(value)}</p>
+        <p className="text-xl font-semibold tabular-nums">{value === undefined || value === null ? "Not available" : String(value)}</p>
       </CardBody>
     </Card>
   );
@@ -201,11 +201,11 @@ export function Pager({ page, pageSize, total, onPage }: { page: number; pageSiz
 }
 
 export const btn =
-  "min-h-[40px] rounded border border-border-strong px-3 text-sm font-medium text-foreground hover:bg-surface-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2 disabled:opacity-50";
+  "hit-44 min-h-[40px] rounded border border-border-strong px-3 text-sm font-medium text-foreground hover:bg-surface-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2 disabled:opacity-50";
 export const field =
   // `min-w-0` + `max-w-full`: a native <select> otherwise keeps the intrinsic width of its longest
   // option and pushes a narrow admin column past the viewport (WCAG 1.4.10 reflow).
-  "min-h-[40px] w-full min-w-0 max-w-full rounded border border-border-strong bg-surface px-2 text-sm text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent";
+  "hit-44 min-h-[40px] w-full min-w-0 max-w-full rounded border border-border-strong bg-surface px-2 text-sm text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent";
 
 export function apiMessage(err: unknown): string {
   const m = err instanceof Error ? err.message : "";

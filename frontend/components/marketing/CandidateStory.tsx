@@ -37,7 +37,7 @@ export function CandidateStory({ compact = false }: { compact?: boolean }) {
                   sizes="(max-width: 768px) 100vw, 380px"
                   className="object-cover transition-transform duration-500 group-hover:scale-[1.02] motion-reduce:transition-none"
                 />
-                <span className="absolute left-3 top-3 grid h-8 w-8 place-items-center rounded-full bg-black/65 text-sm font-bold text-white backdrop-blur-sm" aria-hidden="true">{index + 1}</span>
+                <span className="absolute left-3 top-3 grid h-8 w-8 place-items-center rounded-full bg-black/75 text-sm font-bold text-white backdrop-blur-sm" aria-hidden="true">{index + 1}</span>
               </div>
               <figcaption className="p-4 text-sm text-muted">{t(scene.captionKey)}</figcaption>
             </figure>

@@ -25,7 +25,7 @@ export function Logo({
       href={href}
       className={cn(
         // Compact below `sm` so the app header still fits a 320px viewport (WCAG 1.4.10).
-        "inline-flex items-center gap-2 text-lg font-bold tracking-tight text-foreground sm:gap-3 sm:text-xl",
+        "inline-flex min-h-[44px] items-center gap-2 text-lg font-bold tracking-tight text-foreground sm:gap-3 sm:text-xl",
         className,
       )}
       aria-label={t("common.homeAria")}

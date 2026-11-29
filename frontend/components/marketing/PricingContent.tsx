@@ -72,11 +72,11 @@ export function PricingContent() {
                 // Premium (W12.4D-P3, 04D): not available, no price and no purchase path. The ONE beta statement says so in the same words everywhere.
                 <div className="mt-3" data-testid="premium-status">
                   <p className="text-3xl font-bold tracking-tight md:text-4xl">{t("planUx.pricing_notAvailable")}</p>
-                  <BetaPricingStatement className={plan.featured ? "mt-2 text-xs text-white/70" : "mt-2 text-xs text-muted"} testId="premium-beta-statement" />
+                  <BetaPricingStatement className={plan.featured ? "mt-2 text-xs text-white/90" : "mt-2 text-xs text-muted"} testId="premium-beta-statement" />
                 </div>
               )}
               {plan.featured ? <span className="mt-4 inline-flex rounded-full bg-brand-peach px-3 py-1 text-xs font-semibold text-brand-ink">{t("pricingV4.colPremium")}</span> : null}
-              <p className={plan.featured ? "mt-4 text-sm leading-relaxed text-white/70" : "mt-4 text-sm leading-relaxed text-muted"}>{t(plan.includesKey)}</p>
+              <p className={plan.featured ? "mt-4 text-sm leading-relaxed text-white/90" : "mt-4 text-sm leading-relaxed text-muted"}>{t(plan.includesKey)}</p>
             </div>
 
             <div className="flex flex-1 flex-col px-7 pb-7 md:px-9 md:pb-9">
@@ -101,7 +101,7 @@ export function PricingContent() {
                 <p className="w-full rounded-lg border border-white/25 px-4 py-2.5 text-center text-sm font-semibold" data-testid={`plan-status-${plan.id}`}>{t(plan.ctaKey)}</p>
               )}
               {plan.noteKey ? (
-                <p className={plan.featured ? "mt-3 text-xs text-white/55" : "mt-3 text-xs text-muted"} data-testid={`plan-note-${plan.id}`}>
+                <p className={plan.featured ? "mt-3 text-xs text-white/75" : "mt-3 text-xs text-muted"} data-testid={`plan-note-${plan.id}`}>
                   {t(plan.noteKey)}
                 </p>
               ) : null}
@@ -169,7 +169,7 @@ export function PricingContent() {
       <section className="mx-auto mt-14 max-w-content" aria-labelledby="benchmark-title" data-testid="price-benchmark">
         <h2 id="benchmark-title" className="text-xl font-bold">{t("pricingV4.benchmarkTitle")}</h2>
         <p className="mt-1 text-xs font-semibold uppercase tracking-wide text-muted"><time dateTime={PRICE_BENCHMARK_REVIEWED}>{t("pricingV4.benchmarkDate")}</time></p>
-        <p className="mt-3 max-w-3xl text-sm text-muted">{t("pricingV4.benchmarkLead")}</p>
+        <p className="mt-3 max-w-reading text-sm text-muted">{t("pricingV4.benchmarkLead")}</p>
         <p className="mt-2 text-xs text-muted">{t("pricingV4.benchmarkNoConvert")}</p>
         <details className="mt-4 rounded-lg border border-border bg-surface">
           <summary className="cursor-pointer px-4 py-3 text-sm font-semibold">{t("pricingV4.benchmarkSourcesTitle")}</summary>

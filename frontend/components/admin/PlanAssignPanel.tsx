@@ -76,7 +76,7 @@ export function PlanAssignPanel() {
         </label>
         <label className="grid min-w-[16rem] gap-1 text-xs text-muted">
           Ids (comma or space separated, at most 100)
-          <input className={field} inputMode="numeric" value={idsText} onChange={(e) => { setIdsText(e.target.value); reset(); }} />
+          <input className={field} autoComplete="off" inputMode="numeric" value={idsText} onChange={(e) => { setIdsText(e.target.value); reset(); }} />
         </label>
         <button type="button" className={btn} disabled={!plan || !idsText.trim()} onClick={runPreview}>Preview effect</button>
       </div>

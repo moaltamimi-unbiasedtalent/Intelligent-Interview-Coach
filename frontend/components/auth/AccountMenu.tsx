@@ -106,7 +106,7 @@ export function AccountMenu() {
         aria-label={t("nav.account")}
         title={account.email || t("nav.account")}
         onClick={() => setOpen((v) => !v)}
-        className="grid h-8 w-8 place-items-center rounded-full border border-border-strong bg-secondary text-xs font-bold text-secondary-foreground"
+        className="hit-44 grid h-8 w-8 place-items-center rounded-full border border-border-strong bg-secondary text-xs font-bold text-secondary-foreground transition-transform active:scale-95"
       >
         {initials(account.email, account.display_name)}
       </button>
@@ -117,7 +117,7 @@ export function AccountMenu() {
           role="menu"
           aria-label={t("nav.account")}
           onKeyDown={onMenuKeyDown}
-          className="absolute right-0 z-40 mt-1 w-52 overflow-hidden rounded-[10px] border border-border bg-surface shadow-soft"
+          className="absolute right-0 z-overlay mt-1 w-52 overflow-hidden rounded-[10px] border border-border bg-surface shadow-soft"
         >
           <Link
             href="/account"

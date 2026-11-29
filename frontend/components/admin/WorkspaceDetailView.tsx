@@ -109,7 +109,7 @@ function Detail({ d, reload }: { d: AdminWorkspaceDetail; reload: () => void }) 
           <form onSubmit={add} className="flex flex-wrap items-end gap-3" aria-label="Add member">
             <label className="grid gap-1 text-xs text-muted">
               Existing account id
-              <input className={field} inputMode="numeric" value={newUser} onChange={(e) => setNewUser(e.target.value.replace(/\D/g, ""))} />
+              <input className={field} autoComplete="off" inputMode="numeric" value={newUser} onChange={(e) => setNewUser(e.target.value.replace(/\D/g, ""))} />
             </label>
             <label className="grid gap-1 text-xs text-muted">
               Workspace role

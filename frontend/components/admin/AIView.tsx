@@ -151,10 +151,10 @@ function Body() {
         <Panel title="New draft configuration">
           <form onSubmit={create} className="grid gap-2 sm:max-w-xl">
             <label className="grid gap-1 text-sm">Name
-              <input className={field} value={name} maxLength={80} required onChange={(e) => setName(e.target.value)} />
+              <input className={field} autoComplete="off" value={name} maxLength={80} required onChange={(e) => setName(e.target.value)} />
             </label>
             <label className="grid gap-1 text-sm">Notes (optional)
-              <input className={field} value={notes} maxLength={300} onChange={(e) => setNotes(e.target.value)} />
+              <input className={field} autoComplete="off" value={notes} maxLength={300} onChange={(e) => setNotes(e.target.value)} />
             </label>
             <label className="grid gap-1 text-sm">Start from
               <select className={field} value={base} onChange={(e) => setBase(e.target.value)}>

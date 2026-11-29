@@ -64,7 +64,7 @@ export function PrivacyRequestsPanel() {
         </label>
         <label className="grid gap-1 text-sm text-foreground">
           {t("dataPrivacy.prNoteLabel")}
-          <textarea className={`${field} min-h-[96px] py-2`} value={note} onChange={(e) => setNote(e.target.value)} maxLength={1000}
+          <textarea className={`${field} min-h-[96px] py-2`} autoComplete="off" value={note} onChange={(e) => setNote(e.target.value)} maxLength={1000}
             aria-describedby="pr-hint" />
           <span id="pr-hint" className="text-xs text-muted">{t("dataPrivacy.prNoteHint")}</span>
         </label>

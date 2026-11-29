@@ -32,7 +32,7 @@ export function ResearchEvidence() {
 
           <div className="grid gap-4 md:grid-cols-2">
             <article className="rounded-[1.75rem] bg-brand-deep p-6 text-white shadow-soft md:-rotate-1 md:p-8">
-              <p className="text-4xl font-bold tracking-tight md:text-5xl">36% → 63%</p>
+              <p className="text-4xl font-bold tabular-nums tracking-tight md:text-5xl">36% → 63%</p>
               <h3 className="mt-4 text-lg font-bold">{t("researchEvidence.confidenceTitle")}</h3>
               <p className="mt-3 text-sm leading-relaxed text-white/75">{t("researchEvidence.confidenceBody")}</p>
               <a
@@ -46,9 +46,9 @@ export function ResearchEvidence() {
             </article>
 
             <article className="rounded-[1.75rem] bg-brand-peach p-6 text-brand-ink shadow-soft md:rotate-1 md:p-8">
-              <p className="text-4xl font-bold tracking-tight md:text-5xl">358</p>
+              <p className="text-4xl font-bold tabular-nums tracking-tight md:text-5xl">358</p>
               <h3 className="mt-4 text-lg font-bold">{t("researchEvidence.trainingTitle")}</h3>
-              <p className="mt-3 text-sm leading-relaxed text-brand-teal-muted">{t("researchEvidence.trainingBody")}</p>
+              <p className="mt-3 text-sm leading-relaxed text-brand-ink-muted">{t("researchEvidence.trainingBody")}</p>
               <a
                 href={VIDEO_INTERVIEW_STUDY_URL}
                 target="_blank"

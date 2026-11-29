@@ -30,7 +30,7 @@ function Body() {
         <form onSubmit={submit} className="flex flex-wrap items-end gap-3" role="search" aria-label="Search workspaces">
           <label className="grid gap-1 text-xs text-muted">
             Name or workspace id
-            <input className={field} value={q} onChange={(e) => setQ(e.target.value)} maxLength={120} />
+            <input className={field} autoComplete="off" value={q} onChange={(e) => setQ(e.target.value)} maxLength={120} />
           </label>
           <label className="grid gap-1 text-xs text-muted">
             Status

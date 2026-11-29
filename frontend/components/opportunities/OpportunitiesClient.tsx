@@ -84,7 +84,7 @@ export function OpportunitiesClient() {
         <button
           type="button"
           onClick={() => setShowArchived((v) => !v)}
-          className="inline-flex min-h-[24px] items-center text-sm font-medium text-accent hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2"
+          className="hit-44 inline-flex min-h-[24px] items-center text-sm font-medium text-accent hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2"
         >
           {showArchived ? t("opportunity.hideArchived") : t("opportunity.showArchived")}
         </button>
@@ -109,16 +109,18 @@ export function OpportunitiesClient() {
       ) : (
         <ul className="grid gap-3">
           {items.map((o) => (
-            <li key={o.id}>
+            <li key={o.id} className="min-w-0">
               <Link
                 href={`/opportunities/${o.id}`}
                 className="block rounded-lg focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2"
               >
                 <Card>
                   <CardBody className="flex items-center justify-between gap-3">
+                    {/* The title is the card's identifier: wrap it instead of truncating, so a long
+                        role name is never silently cut (2 lines max keeps the list scannable). */}
                     <span className="min-w-0">
-                      <span className="block truncate font-semibold text-foreground">{o.title}</span>
-                      <span className="block truncate text-sm text-muted">
+                      <span className="line-clamp-2 font-semibold text-foreground [overflow-wrap:anywhere]">{o.title}</span>
+                      <span className="line-clamp-1 text-sm text-muted [overflow-wrap:anywhere]">
                         {[o.company_name, o.company_location].filter(Boolean).join(" · ") || o.target_role}
                       </span>
                     </span>

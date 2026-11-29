@@ -78,7 +78,7 @@ export function LanguageMenu({ className }: { className?: string }) {
         aria-controls={menuId}
         aria-label={label}
         onClick={() => setOpen((v) => !v)}
-        className="flex min-h-[36px] items-center gap-1 rounded-[8px] border border-border-strong px-2.5 py-1.5 text-sm font-medium text-foreground hover:bg-surface-2"
+        className="hit-44 flex min-h-[36px] items-center gap-1 rounded-[8px] border border-border-strong px-2.5 py-1.5 text-sm font-medium text-foreground hover:bg-surface-2 active:scale-[0.98]"
         data-testid="language-menu-button"
       >
         {/* Non-emoji globe glyph (decorative); the visible current locale + aria-label name it. */}
@@ -95,7 +95,7 @@ export function LanguageMenu({ className }: { className?: string }) {
           role="menu"
           aria-label={label}
           onKeyDown={onMenuKeyDown}
-          className="absolute right-0 z-40 mt-1 w-44 overflow-hidden rounded-[10px] border border-border bg-surface shadow-soft"
+          className="absolute right-0 z-overlay mt-1 w-44 overflow-hidden rounded-[10px] border border-border bg-surface shadow-soft"
         >
           {noneAvailable ? (
             <p role="note" data-testid="language-none-available" className="px-3.5 py-3 text-sm text-muted">

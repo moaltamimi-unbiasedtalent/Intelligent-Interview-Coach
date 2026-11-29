@@ -62,7 +62,7 @@ export function AgentInspector() {
         onSubmit={(e) => { e.preventDefault(); load(runId); }}
       >
         <label htmlFor="run-id" className="sr-only">Run ID</label>
-        <Input id="run-id" value={runId} onChange={(e) => setRunId(e.target.value)} placeholder="Enter a run ID" className="max-w-xs" />
+        <Input id="run-id" value={runId} onChange={(e) => setRunId(e.target.value)} placeholder="Enter a run ID" autoComplete="off" spellCheck={false} className="max-w-xs" />
         <Button size="sm" type="submit" disabled={!runId.trim()}>Inspect</Button>
       </form>
 

@@ -75,7 +75,7 @@ function Body() {
         <form onSubmit={submit} className="flex flex-wrap items-end gap-3" role="search" aria-label="Filter jobs">
           <label className="grid gap-1 text-xs text-muted">
             Job reference
-            <input className={field} value={draft.q ?? ""} onChange={set("q")} maxLength={64} />
+            <input className={field} autoComplete="off" value={draft.q ?? ""} onChange={set("q")} maxLength={64} />
           </label>
           <Select name="State" value={draft.state} options={STATES.map((s) => [s, STATE_LABEL[s as keyof typeof STATE_LABEL]])} onChange={set("state")} />
           <Select name="Job type" value={draft.job_type} onChange={set("job_type")}

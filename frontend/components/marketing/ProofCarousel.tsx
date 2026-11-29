@@ -69,7 +69,7 @@ export function ProofCarousel() {
           <span className="grid h-14 w-14 place-items-center rounded-2xl bg-white/10 text-brand-mint-on-deep md:h-16 md:w-16">
             <MarketingIcon name={fact.icon} className="h-7 w-7" />
           </span>
-          {fact.value ? <span className="text-4xl font-bold tracking-tight md:mt-3 md:block md:text-5xl">{fact.value}</span> : null}
+          {fact.value ? <span className="text-4xl font-bold tabular-nums tracking-tight md:mt-3 md:block md:text-5xl">{fact.value}</span> : null}
         </div>
 
         <div aria-live="polite" aria-atomic="true">
@@ -77,7 +77,7 @@ export function ProofCarousel() {
             {t("proofCarousel.label")} {active + 1}/{FACTS.length}
           </p>
           <h2 className="mt-2 max-w-3xl text-2xl font-bold leading-tight md:text-3xl">{t(fact.titleKey)}</h2>
-          <p className="mt-3 max-w-3xl leading-relaxed text-white/80">{t(fact.bodyKey)}</p>
+          <p className="mt-3 max-w-3xl leading-relaxed text-white/90">{t(fact.bodyKey)}</p>
           <ul className="mt-4 flex flex-wrap gap-2" aria-label={t("proofCarousel.detailLabel")}>
             {fact.detailKeys.map((key) => (
               <li key={key} className="rounded-full border border-white/20 bg-white/[0.07] px-3 py-1 text-xs text-white/85">
@@ -91,7 +91,7 @@ export function ProofCarousel() {
           <button
             type="button"
             onClick={() => setPaused((current) => !current)}
-            className="min-h-[28px] rounded-full border border-white/40 px-3 py-2 text-xs font-semibold text-white hover:bg-white/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
+            className="hit-44 min-h-[28px] rounded-full border border-white/40 px-3 py-2 text-xs font-semibold text-white hover:bg-white/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
           >
             {paused ? t("proofCarousel.resume") : t("proofCarousel.pause")}
           </button>

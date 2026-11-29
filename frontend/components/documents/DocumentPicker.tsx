@@ -77,7 +77,7 @@ export function DocumentPicker({
         onClick={() => setShowUpload((s) => !s)}
         aria-expanded={showUpload}
         disabled={disabled}
-        className="inline-flex min-h-[24px] items-center justify-self-start text-sm font-medium text-accent hover:underline disabled:opacity-50"
+        className="hit-44 inline-flex min-h-[24px] items-center justify-self-start text-sm font-medium text-accent hover:underline disabled:opacity-50"
       >
         {showUpload ? t("prepctx.hideUpload") : t("prepctx.uploadNew")}
       </button>

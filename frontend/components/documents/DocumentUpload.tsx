@@ -118,7 +118,7 @@ export function DocumentUpload({
               value={category}
               onChange={(e) => setCategory(e.target.value)}
               disabled={busy}
-              className="rounded-lg border border-border-strong bg-surface px-3 py-2 text-sm"
+              className="min-h-[44px] rounded-lg border border-border-strong bg-surface px-3 py-2 text-sm"
             >
               {DOCUMENT_CATEGORIES.map((c) => (
                 <option key={c} value={c}>{t(categoryLabelKey(c))}</option>

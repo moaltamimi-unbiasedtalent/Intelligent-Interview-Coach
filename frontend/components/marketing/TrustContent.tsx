@@ -84,7 +84,7 @@ export function TrustContent() {
           />
           <span aria-hidden="true" className="absolute inset-0 bg-gradient-to-t from-black via-black/45 to-black/10" />
         </figure>
-        <div className="absolute inset-x-0 bottom-0 z-10 p-8 md:p-14">
+        <div className="absolute inset-x-0 bottom-0 z-raised p-8 md:p-14">
           <p className="text-xs font-semibold uppercase tracking-[0.18em] text-white/65">{t("marketing.trustTitle")}</p>
           <h1 id="trust-page-title" className="mt-3 max-w-4xl text-5xl font-bold tracking-tight md:text-7xl">{t("trust.privateTerm")}.</h1>
           <p className="mt-5 max-w-2xl text-lg leading-relaxed text-white/75">{t("marketing.trustSubtitle")}</p>
@@ -98,7 +98,7 @@ export function TrustContent() {
               <MarketingIcon name={icon} className="h-5 w-5" />
             </span>
             <h2 className="mt-8 text-2xl font-bold md:text-3xl">{t(termKey)}</h2>
-            <p className={index === 0 ? "mt-3 max-w-xl text-sm leading-relaxed text-white/70" : index === 1 || index === 2 ? "mt-3 max-w-xl text-sm leading-relaxed text-brand-ink-muted" : "mt-3 max-w-xl text-sm leading-relaxed text-muted"}>{t(descKey)}</p>
+            <p className={index === 0 ? "mt-3 max-w-xl text-sm leading-relaxed text-white/90" : index === 1 || index === 2 ? "mt-3 max-w-xl text-sm leading-relaxed text-brand-ink-muted" : "mt-3 max-w-xl text-sm leading-relaxed text-muted"}>{t(descKey)}</p>
           </article>
         ))}
       </section>

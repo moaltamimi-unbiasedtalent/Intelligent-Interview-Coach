@@ -145,7 +145,7 @@ export function MetricTile({ m, def }: { m: CcMetric; def?: CcDefinitionLike }) 
       <CardBody className="grid gap-1.5 p-4">
         <div className="grid gap-1.5">
           <h4 className="text-sm font-medium [overflow-wrap:anywhere]">{m.label}</h4>
-          <p className={"text-xl font-semibold [overflow-wrap:anywhere] " + (missing ? "text-muted" : "")} data-testid={`fig-${m.metric_id}`}>{formatMetricFigure(m)}</p>
+          <p className={"text-xl font-semibold tabular-nums [overflow-wrap:anywhere] " + (missing ? "text-muted" : "")} data-testid={`fig-${m.metric_id}`}>{formatMetricFigure(m)}</p>
           {pct !== null ? <div aria-hidden="true" className="h-1.5 w-full rounded bg-border"><div className="h-1.5 rounded bg-accent" style={{ width: `${pct}%` }} /></div> : null}
           <p className="text-xs">
             <span className="rounded border border-border px-1.5 py-0.5 font-medium">Evidence: {EVIDENCE_LABEL[m.evidence]}</span>

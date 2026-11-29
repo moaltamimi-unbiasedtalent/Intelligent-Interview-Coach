@@ -392,6 +392,7 @@ function FirstMessageForm({
           value={goal}
           onChange={(e) => setGoal(e.target.value)}
           placeholder={t("prepare.goalPlaceholder")}
+          autoComplete="off"
           disabled={busy}
           maxLength={4000}
         />

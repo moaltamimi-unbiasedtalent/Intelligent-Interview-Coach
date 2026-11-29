@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { useI18n } from "@/components/i18n/I18nProvider";
 import { Button } from "@/components/ui/Button";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { Card, CardBody } from "@/components/ui/Card";
 import { api } from "@/lib/api/client";
 import { ApiError } from "@/lib/api/errors";
@@ -58,12 +59,18 @@ export function PreparationPackSection({ opportunityId }: { opportunityId: numbe
     }
   };
 
+  const [pendingDelete, setPendingDelete] = useState<number | null>(null);
+
   const remove = async (id: number) => {
-    if (!window.confirm(t("packUx.deleteConfirm"))) return;
+    setPendingDelete(id);
+  };
+
+  const doRemove = async (id: number) => {
     try {
       await api.preparationPacks.remove(id);
       if (open?.id === id) setOpen(null);
     } finally {
+      setPendingDelete(null);
       await load();
     }
   };
@@ -133,6 +140,16 @@ export function PreparationPackSection({ opportunityId }: { opportunityId: numbe
           ) : null}
         </section>
       </CardBody>
+      <ConfirmDialog
+        open={pendingDelete !== null}
+        title={t("packUx.delete")}
+        confirmLabel={t("packUx.delete")}
+        onCancel={() => setPendingDelete(null)}
+        onConfirm={() => { if (pendingDelete !== null) void doRemove(pendingDelete); }}
+        testId="pack-delete-confirm"
+      >
+        <p>{t("packUx.deleteConfirm")}</p>
+      </ConfirmDialog>
     </Card>
   );
 }

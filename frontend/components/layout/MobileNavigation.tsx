@@ -16,7 +16,7 @@ export function MobileNavigation() {
   return (
     <nav
       aria-label={t("nav.primary")}
-      className="fixed inset-x-0 bottom-0 z-30 grid border-t border-border bg-surface lg:hidden"
+      className="fixed inset-x-0 bottom-0 z-nav grid border-t border-border bg-surface lg:hidden"
       style={{ gridTemplateColumns: `repeat(${PRIMARY_NAV.length}, minmax(0, 1fr))` }}
     >
       {PRIMARY_NAV.map((item) => {
@@ -33,7 +33,7 @@ export function MobileNavigation() {
             className={cn(
               "flex min-h-[52px] flex-col items-center justify-center gap-0.5 px-0.5 py-2 font-medium transition-colors sm:px-1",
               // Inactive uses a legible default (not muted grey) so Opportunities is discoverable.
-              active ? "text-accent" : "text-foreground/70",
+              active ? "text-accent" : "text-foreground/85",
             )}
           >
             <span

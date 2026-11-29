@@ -89,7 +89,7 @@ export function MoreMenu() {
         onClick={() => setOpen((v) => !v)}
         aria-label={t("nav.more")}
         className={cn(
-          "flex min-h-[40px] min-w-[40px] items-center justify-center gap-1 rounded-[8px] px-2 py-1.5 text-sm font-medium transition-colors sm:px-3",
+          "hit-44 flex min-h-[40px] min-w-[40px] items-center justify-center gap-1 rounded-[8px] px-2 py-1.5 text-sm font-medium transition-colors active:scale-[0.98] sm:px-3",
           supportingActive ? "bg-surface-2 text-foreground" : "text-muted hover:text-foreground",
         )}
       >
@@ -107,7 +107,7 @@ export function MoreMenu() {
           role="menu"
           aria-label={t("nav.moreDestinations")}
           onKeyDown={onMenuKeyDown}
-          className="absolute right-0 z-40 mt-1 w-60 overflow-hidden rounded-[10px] border border-border bg-surface shadow-soft"
+          className="absolute right-0 z-overlay mt-1 w-60 overflow-hidden rounded-[10px] border border-border bg-surface shadow-soft"
         >
           {SECONDARY_NAV.map((item) => {
             const active = pathname === item.href || pathname.startsWith(item.href + "/");

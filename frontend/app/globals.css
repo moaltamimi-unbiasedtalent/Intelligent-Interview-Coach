@@ -13,19 +13,19 @@
   --foreground: #16171a;
   --surface: #ffffff;
   --surface-2: #efefec;
-  --muted: #5f626a;
+  --muted: #4d5057;
   /* Decorative hairline (cards, section rules, table lines). Not a control boundary. */
   --border: #e4e4e0;
   /* Boundary of an interactive control (input, select, outline button). Meets WCAG 1.4.11 (>= 3:1). */
   --border-strong: #86898f;
-  --accent: #1a5e63;
+  --accent: #175659;
   --accent-foreground: #ffffff;
   --secondary: #c9bba0;
   /* Foreground for text placed on `--secondary`; separate so dark mode never relies on a fixed ink. */
-  --secondary-foreground: #3a3324;
-  --success: #2a7148;
-  --warning: #8a5209;
-  --danger: #a83246;
+  --secondary-foreground: #322c1f;
+  --success: #1d5233;
+  --warning: #6f4106;
+  --danger: #92293b;
   --brand-lavender: #e9e2f0;
   --brand-peach: #f4cdb9;
   --brand-mint: #dbe9e4;
@@ -34,11 +34,11 @@
   --brand-cream: #f2ebe4;
   --brand-paper: #f7f7f5;
   --brand-ink: #173f42;
-  --brand-ink-muted: #43595a;
-  --brand-ink-soft: #5f6667;
+  --brand-ink-muted: #304244;
+  --brand-ink-soft: #3a4243;
   --brand-deep: #183f42;
   --brand-deep-2: #102f31;
-  --brand-plum: #6f5687;
+  --brand-plum: #543f67;
   --brand-plum-strong: #725b83;
   --brand-plum-line: #d4c7df;
   --brand-lavender-strong: #bca6cb;
@@ -61,16 +61,16 @@
   --foreground: #f0f0ee;
   --surface: #1b1c1d;
   --surface-2: #232424;
-  --muted: #a5a7ac;
+  --muted: #adb0b5;
   --border: #2e2f2e;
   --border-strong: #70737a;
   --accent: #63c0c2;
   --accent-foreground: #05201f;
   --secondary: #5a5342;
-  --secondary-foreground: #f4efe6;
+  --secondary-foreground: #ffffff;
   --success: #6fbf8e;
   --warning: #e0a758;
-  --danger: #e58794;
+  --danger: #eda3ad;
   --brand-lavender: #302a36;
   --brand-peach: #3b2b27;
   --brand-mint: #203330;
@@ -81,7 +81,7 @@
   --brand-ink-soft: #b0b9b8;
   --brand-deep: #0e2628;
   --brand-deep-2: #08191a;
-  --brand-plum: #c3aad6;
+  --brand-plum: #d6c2e6;
   --brand-plum-strong: #a48bbb;
   --brand-plum-line: #4a3f56;
   --brand-lavender-strong: #6d5b7d;
@@ -93,7 +93,7 @@
   --brand-peach-strong-alt: #ee8a66;
   --brand-peach-soft: #f1a886;
   --brand-peach-on-deep: #f4cdb9;
-  --shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 8px 24px rgba(0, 0, 0, 0.35);
+  --shadow: 0 0 0 1px rgba(255, 255, 255, 0.05), 0 1px 2px rgba(0, 0, 0, 0.45), 0 8px 24px rgba(0, 0, 0, 0.40);
 }
 
 @media (prefers-color-scheme: dark) {
@@ -102,16 +102,16 @@
     --foreground: #f0f0ee;
     --surface: #1b1c1d;
     --surface-2: #232424;
-    --muted: #a5a7ac;
+    --muted: #adb0b5;
     --border: #2e2f2e;
     --border-strong: #70737a;
     --accent: #63c0c2;
     --accent-foreground: #05201f;
     --secondary: #5a5342;
-    --secondary-foreground: #f4efe6;
+    --secondary-foreground: #ffffff;
     --success: #6fbf8e;
     --warning: #e0a758;
-    --danger: #e58794;
+    --danger: #eda3ad;
     --brand-lavender: #302a36;
     --brand-peach: #3b2b27;
     --brand-mint: #203330;
@@ -122,7 +122,7 @@
     --brand-ink-soft: #b0b9b8;
     --brand-deep: #0e2628;
     --brand-deep-2: #08191a;
-    --brand-plum: #c3aad6;
+    --brand-plum: #d6c2e6;
     --brand-plum-strong: #a48bbb;
     --brand-plum-line: #4a3f56;
     --brand-lavender-strong: #6d5b7d;
@@ -133,7 +133,7 @@
     --brand-peach-strong: #ee8a66;
     --brand-peach-strong-alt: #ee8a66;
     --brand-peach-soft: #f1a886;
-    --shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 8px 24px rgba(0, 0, 0, 0.35);
+    --shadow: 0 0 0 1px rgba(255, 255, 255, 0.05), 0 1px 2px rgba(0, 0, 0, 0.45), 0 8px 24px rgba(0, 0, 0, 0.40);
   }
 }
 
@@ -152,6 +152,33 @@
     line-height: 1.15;
     letter-spacing: -0.01em;
     font-weight: 600;
+    /* Balanced breaks on short display lines; ignored by engines without support. */
+    text-wrap: balance;
+  }
+  h5, h6, p, li, dd, blockquote, figcaption {
+    text-wrap: pretty;
+  }
+  /*
+   * Measure (WCAG 1.4.8, AAA): prose never runs edge-to-edge on a wide screen. `max-w-reading`
+   * (68ch) stays available for columns that want a tighter measure; this is the outer bound that
+   * catches full-bleed paragraphs in footers, panels and admin surfaces.
+   */
+  p,
+  main li {
+    max-width: 72ch;
+  }
+  /* A grid/flex item defaults to min-width:auto, so one long unbroken identifier can widen the
+     whole track past the viewport. `min-width:0` lets the item shrink and the text wrap instead. */
+  main li {
+    min-width: 0;
+  }
+  /* Counters, timestamps, money and table numbers keep a fixed advance width. */
+  table,
+  time,
+  dd,
+  dt,
+  [data-numeric] {
+    font-variant-numeric: tabular-nums;
   }
   :focus-visible {
     outline: 2px solid var(--accent);
@@ -176,6 +203,87 @@
   /* Disclosure summaries are standalone targets too; the padding keeps the marker aligned. */
   details > summary {
     padding-block: 4px;
+  }
+}
+
+@layer utilities {
+  /*
+   * WCAG 2.5.5 (AAA, 44x44): grow the pointer/touch target without changing the visual density.
+   * The element keeps its painted size; a centred pseudo-element supplies an invisible 44px box.
+   */
+  .hit-44 {
+    position: relative;
+  }
+  .hit-44::after {
+    content: "";
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: max(100%, 44px);
+    height: max(100%, 44px);
+    transform: translate(-50%, -50%);
+  }
+}
+
+/*
+ * Forced colors / Windows High Contrast (WCAG 1.4.1, 1.4.11): every custom surface, ring and
+ * selected state must still be distinguishable when the UA replaces our palette. Background
+ * fills and shadows disappear there, so states add a real border/outline using system colours.
+ */
+@media (forced-colors: active) {
+  /* `!important` is deliberate: utility classes carry a higher specificity (`.focus-visible\:outline-2`
+     is 0,2,0) and would otherwise shrink the system focus ring back to the decorative 2px. */
+  :focus-visible {
+    outline: 3px solid Highlight !important;
+    outline-offset: 2px !important;
+  }
+  .border-border,
+  .border-border-strong {
+    border-color: CanvasText;
+  }
+  [aria-current="page"],
+  [aria-current="true"],
+  [aria-selected="true"],
+  [aria-pressed="true"],
+  [aria-checked="true"] {
+    outline: 1px solid CanvasText;
+    outline-offset: -1px;
+  }
+  .shadow-soft,
+  .shadow-sm,
+  .shadow-lg,
+  .shadow-xl {
+    box-shadow: none;
+  }
+  img {
+    forced-color-adjust: auto;
+  }
+  .animate-pulse {
+    animation: none;
+  }
+}
+
+/* More contrast when the OS asks for it (WCAG 1.4.6 friendly, opt-in). */
+@media (prefers-contrast: more) {
+  :root {
+    --border: #a9aca5;
+    --border-strong: #4d5057;
+    --muted: #3c3f45;
+  }
+  :root[data-theme="dark"] {
+    --border: #55585a;
+    --border-strong: #9a9da2;
+    --muted: #d2d4d7;
+  }
+}
+
+/* Dark mode: soften photographic highlights instead of showing full-brightness media. */
+:root[data-theme="dark"] main img:not([alt=""]) {
+  filter: brightness(0.92) saturate(0.96);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) main img:not([alt=""]) {
+    filter: brightness(0.92) saturate(0.96);
   }
 }
 

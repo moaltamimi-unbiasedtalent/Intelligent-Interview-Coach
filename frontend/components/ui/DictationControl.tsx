@@ -129,7 +129,7 @@ export function DictationControl({
           aria-pressed={listening}
           aria-describedby={noticeId}
           aria-label={listening ? t("dictation.stop") : t("dictation.start")}
-          className={`inline-flex h-9 w-9 items-center justify-center rounded-full border transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2 disabled:opacity-50 ${
+          className={`hit-44 inline-flex h-9 w-9 items-center justify-center rounded-full border transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2 disabled:opacity-50 ${
             listening
               ? "border-accent bg-accent text-accent-foreground"
               : "border-border-strong bg-surface text-foreground hover:bg-surface-2"
@@ -155,7 +155,7 @@ export function DictationControl({
           value={selectedLang}
           onChange={(e) => onLangChange?.(e.target.value)}
           disabled={disabled || listening || !onLangChange}
-          className="rounded border border-border-strong bg-surface px-2 py-1 text-xs text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent"
+          className="min-h-[44px] rounded border border-border-strong bg-surface px-2 py-1 text-xs text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent"
           aria-label={t("dictation.languageLabel")}
         >
           {DICTATION_LANGUAGES.map((l) => (

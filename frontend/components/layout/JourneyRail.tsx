@@ -29,11 +29,11 @@ export function JourneyRail({ current, opportunityId }: { current?: JourneyStage
                 href={stageHref(stage, opportunityId)}
                 aria-current={here ? "step" : undefined}
                 className={cn(
-                  "relative z-10 flex w-full flex-col items-center gap-2 rounded-lg px-2 py-1 text-center text-xs font-medium focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent",
+                  "relative z-raised flex w-full flex-col items-center gap-2 rounded-lg px-2 py-1 text-center text-xs font-medium focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent",
                   here ? "text-foreground" : done ? "text-foreground" : "text-muted hover:text-foreground",
                 )}
               >
-                <span aria-hidden="true" className={cn("grid h-8 w-8 place-items-center rounded-full border font-bold", here ? "border-accent bg-accent text-accent-foreground ring-4 ring-accent/10" : done ? "border-accent bg-[var(--brand-mint)] text-accent" : "border-border bg-surface text-muted")}>{i + 1}</span>
+                <span aria-hidden="true" className={cn("grid h-8 w-8 place-items-center rounded-full border font-bold", here ? "border-accent bg-accent text-accent-foreground ring-4 ring-accent/10" : done ? "border-accent bg-[var(--brand-mint)] text-foreground" : "border-border bg-surface text-muted")}>{i + 1}</span>
                 <span>{t(STAGE_LABEL_KEY[stage])}</span>
                 {here ? <span className="sr-only"> ({t("journeyCues.youAreHere")})</span> : null}
               </Link>

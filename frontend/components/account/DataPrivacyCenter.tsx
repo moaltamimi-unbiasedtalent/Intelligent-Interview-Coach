@@ -264,7 +264,7 @@ export function DataPrivacyCenter() {
                 <CardBody className="space-y-1">
                   <p className="flex items-baseline justify-between gap-2">
                     <span className="text-sm font-semibold text-foreground">{c.label}</span>
-                    <span className="text-lg font-semibold text-foreground" data-testid={`dp-count-${c.id}`}>
+                    <span className="text-lg font-semibold tabular-nums text-foreground" data-testid={`dp-count-${c.id}`}>
                       {c.error ? "-" : c.n === null ? "…" : c.n}
                     </span>
                   </p>

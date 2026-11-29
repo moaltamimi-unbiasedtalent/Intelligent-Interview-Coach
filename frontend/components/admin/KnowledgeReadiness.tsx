@@ -274,7 +274,7 @@ function RetrievalTest() {
       <p className="text-xs text-muted">This tests the active Knowledge retrieval path. It does not call Mo or an LLM.</p>
       <form onSubmit={submit} className="flex flex-wrap items-end gap-3" aria-label="Test knowledge retrieval">
         <label className="grid gap-1 text-xs text-muted">Test query
-          <input className={field} value={query} onChange={(e) => setQuery(e.target.value)} maxLength={300} required />
+          <input className={field} autoComplete="off" value={query} onChange={(e) => setQuery(e.target.value)} maxLength={300} required />
         </label>
         <button type="submit" className={btn} disabled={busy || !query.trim()}>{busy ? "Testing..." : "Test retrieval"}</button>
       </form>

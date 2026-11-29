@@ -225,6 +225,7 @@ export function HelpCenter() {
         <Input
           id="help-search"
           type="search"
+          autoComplete="off"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           placeholder={t("help.searchExamples")}

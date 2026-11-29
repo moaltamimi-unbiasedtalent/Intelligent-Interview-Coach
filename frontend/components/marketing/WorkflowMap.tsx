@@ -42,8 +42,8 @@ export function WorkflowMap() {
     <div data-testid="workflow-map">
       <div className="overflow-hidden rounded-[2rem] bg-brand-deep p-5 text-white shadow-soft md:p-8">
         <div className="mb-7 flex flex-wrap items-end justify-between gap-3">
-          <p className="max-w-xl text-sm leading-relaxed text-white/70">{t("gettingStarted.workflowLead")}</p>
-          <p className="text-xs font-semibold uppercase tracking-[0.16em] text-white/55">{t("gettingStarted.workflowStep", { n: idx + 1, total: JOURNEY_STAGES.length })}</p>
+          <p className="max-w-xl text-sm leading-relaxed text-white/90">{t("gettingStarted.workflowLead")}</p>
+          <p className="text-xs font-semibold uppercase tracking-[0.16em] text-white/75">{t("gettingStarted.workflowStep", { n: idx + 1, total: JOURNEY_STAGES.length })}</p>
         </div>
         <div className="-mx-2 overflow-x-auto px-2 pb-3">
         <div
@@ -74,7 +74,7 @@ export function WorkflowMap() {
                   aria-controls="wf-panel"
                   tabIndex={selected ? 0 : -1}
                   onClick={() => select(stage)}
-                  className="group relative z-10 flex w-full flex-col items-center gap-3 rounded-xl px-1 py-1 text-center text-sm font-semibold text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-white"
+                  className="group relative z-raised flex w-full flex-col items-center gap-3 rounded-xl px-1 py-1 text-center text-sm font-semibold text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-white"
                 >
                   <span aria-hidden="true" className={cn(
                     "grid h-14 w-14 place-items-center rounded-full border text-base font-bold transition motion-reduce:transition-none",

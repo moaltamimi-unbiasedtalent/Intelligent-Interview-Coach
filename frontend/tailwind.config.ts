@@ -78,6 +78,27 @@ const config: Config = {
       fontFamily: {
         sans: ["var(--font-sans)", "system-ui", "-apple-system", "Segoe UI", "Roboto", "sans-serif"],
       },
+      /**
+       * Body-size leading (WCAG 1.4.8, AAA): 1.5 minimum for running text. Tailwind's defaults
+       * (1.33 for `text-xs` / 1.43 for `text-sm`) are too tight for multi-line prose, so the four
+       * body sizes are pinned here while the display sizes keep their editorial leading.
+       */
+      fontSize: {
+        xs: ["0.75rem", { lineHeight: "1.5" }],
+        sm: ["0.875rem", { lineHeight: "1.5" }],
+        base: ["1rem", { lineHeight: "1.6" }],
+        lg: ["1.125rem", { lineHeight: "1.5" }],
+      },
+      /** One z-index scale; no arbitrary values in components. */
+      zIndex: {
+        base: "0",
+        raised: "10",
+        sticky: "20",
+        nav: "30",
+        overlay: "40",
+        modal: "50",
+        toast: "60",
+      },
       borderRadius: {
         DEFAULT: "10px",
         lg: "14px",

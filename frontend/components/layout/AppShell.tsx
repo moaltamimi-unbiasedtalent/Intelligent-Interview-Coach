@@ -36,7 +36,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   if (pathname === "/onboarding") {
     return (
       <div className="min-h-dvh">
-        <a href="#main" className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-3 focus:z-50 focus:rounded-[8px] focus:bg-surface focus:px-3 focus:py-2 focus:shadow-soft">
+        <a href="#main" className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-3 focus:z-modal focus:rounded-[8px] focus:bg-surface focus:px-3 focus:py-2 focus:shadow-soft">
           {t("common.skipToContent")}
         </a>
         <header className="border-b border-border bg-surface">
@@ -59,11 +59,11 @@ export function AppShell({ children }: { children: ReactNode }) {
     <div className="app-shell-surface min-h-dvh">
       <a
         href="#main"
-        className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-3 focus:z-50 focus:rounded-[8px] focus:bg-surface focus:px-3 focus:py-2 focus:shadow-soft"
+        className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-3 focus:z-modal focus:rounded-[8px] focus:bg-surface focus:px-3 focus:py-2 focus:shadow-soft"
       >
         {t("common.skipToContent")}
       </a>
-      <header className="sticky top-0 z-20 px-2 pt-2 sm:px-3 sm:pt-3 md:px-4">
+      <header className="sticky top-0 z-sticky px-2 pt-2 sm:px-3 sm:pt-3 md:px-4">
         {/* `flex-wrap` + `min-w-0` are a reflow safety net: at 320px (or 200% text zoom) the
             controls may take a second line instead of pushing the page sideways (WCAG 1.4.10). */}
         <div className="mx-auto flex min-w-0 max-w-content flex-wrap items-center gap-x-2 gap-y-1 rounded-2xl border border-border bg-surface/90 px-2.5 py-2 shadow-sm backdrop-blur-xl sm:gap-x-4 sm:px-5 sm:py-3">

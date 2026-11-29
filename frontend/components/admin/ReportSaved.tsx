@@ -115,7 +115,7 @@ export function SavedReports({ family, list, definition, loaded, onLoad, onChang
                 {renaming?.id === s.id ? (
                   <form className="flex flex-wrap items-center gap-2" onSubmit={(e) => { e.preventDefault(); rename(s, renaming.value); }}>
                     <label className="grid gap-1 text-sm">New name
-                      <input className={field} value={renaming.value} maxLength={60} onChange={(e) => setRenaming({ id: s.id, value: e.target.value })} />
+                      <input className={field} autoComplete="off" value={renaming.value} maxLength={60} onChange={(e) => setRenaming({ id: s.id, value: e.target.value })} />
                     </label>
                     <button type="submit" className={btn} disabled={busy}>Save name</button>
                     <button type="button" className={btn} onClick={() => setRenaming(null)}>Cancel</button>
@@ -151,7 +151,7 @@ export function SavedReports({ family, list, definition, loaded, onLoad, onChang
         <h3 className="text-sm font-semibold">Save the current definition</h3>
         <div className="flex flex-wrap items-end gap-3">
           <label className="grid gap-1 text-sm">Name (3 to 60 characters)
-            <input className={field} value={name} minLength={3} maxLength={60} onChange={(e) => setName(e.target.value)} autoComplete="off" />
+            <input className={field} autoComplete="off" value={name} minLength={3} maxLength={60} onChange={(e) => setName(e.target.value)} />
           </label>
           <label className="flex items-center gap-2 text-sm">
             <input type="checkbox" checked={shared} onChange={(e) => setShared(e.target.checked)} /> Share with other administrators

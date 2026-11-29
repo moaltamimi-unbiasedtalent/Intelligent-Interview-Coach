@@ -82,13 +82,13 @@ function MarketingHeader() {
 
   return (
     <header
-      className="sticky top-0 z-50 px-3 pt-5 sm:px-4"
+      className="sticky top-0 z-sticky px-3 pt-5 sm:px-4"
       data-testid="marketing-header"
       data-scrolled={scrolled ? "true" : "false"}
     >
       <a
         href="#main"
-        className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-2 focus:z-[60] focus:rounded-md focus:bg-accent focus:px-3 focus:py-2 focus:text-sm focus:font-semibold focus:text-accent-foreground focus:outline focus:outline-2 focus:outline-offset-2 focus:outline-accent"
+        className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-2 focus:z-toast focus:rounded-md focus:bg-accent focus:px-3 focus:py-2 focus:text-sm focus:font-semibold focus:text-accent-foreground focus:outline focus:outline-2 focus:outline-offset-2 focus:outline-accent"
       >
         {t("v4nav.skipToContent")}
       </a>
@@ -103,7 +103,7 @@ function MarketingHeader() {
           <Logo href="/" />
           <nav aria-label={t("marketing.navAria")} className="hidden items-center gap-5 lg:flex">
             {MARKETING_NAV.map((item) => (
-              <Link key={item.href} href={item.href} className="rounded text-sm text-muted hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent">
+              <Link key={item.href} href={item.href} className="inline-flex min-h-[44px] items-center rounded px-1 text-sm text-muted transition-colors hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent">
                 {t(item.key)}
               </Link>
             ))}
@@ -125,7 +125,7 @@ function MarketingHeader() {
             <button
               ref={toggleRef}
               type="button"
-              className="inline-flex h-9 items-center rounded-md border border-border-strong px-3 text-sm font-medium text-foreground hover:bg-surface-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent lg:hidden"
+              className="hit-44 inline-flex h-9 items-center rounded-md border border-border-strong px-3 text-sm font-medium text-foreground hover:bg-surface-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent lg:hidden"
               aria-label={t("v4nav.menuLabel")}
               aria-expanded={open}
               aria-controls="marketing-mobile-menu"
