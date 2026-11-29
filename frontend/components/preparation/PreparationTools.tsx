@@ -166,7 +166,7 @@ export function PreparationTools({ onContext }: { onContext: (p: PrepContextPatc
               <Input type="number" inputMode="numeric" min={1} max={365} value={days} onChange={(e) => setDays(Number(e.target.value))} className="mt-1 w-28" />
             </label>
             <label className="text-sm">{t("prepare.hoursPerWeek")}
-              <Input type="number" inputMode="numeric" min={1} max={80} step={0.5} value={hours} onChange={(e) => setHours(Number(e.target.value))} className="mt-1 w-28" />
+              <Input type="number" inputMode="decimal" min={1} max={80} step={0.5} value={hours} onChange={(e) => setHours(Number(e.target.value))} className="mt-1 w-28" />
             </label>
           </div>
           <div>

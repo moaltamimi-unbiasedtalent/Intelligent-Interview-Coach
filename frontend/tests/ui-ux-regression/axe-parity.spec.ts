@@ -38,8 +38,15 @@ async function scan(page: Page) {
   expect(aaa.violations, `WCAG AAA contrast violations:\n${formatAxeViolations(aaa.violations)}`).toEqual([]);
 }
 
+async function waitForPageContent(page: Page, route: string) {
+  if (route === "/admin/jobs") await expect(page.getByText("Filter the queue")).toBeVisible();
+  if (route === "/admin/speech") await expect(page.getByText("Server speech: not active")).toBeVisible();
+  if (route === "/opportunities/1") await expect(page.getByRole("heading", { level: 1, name: "Senior Staff Principal Distinguished Engineering Programme Manager International Platforms Reliability" })).toBeVisible();
+}
+
 async function load(page: Page, route: string, theme: Theme, role: Role) {
   await loadRoute(page, route, theme, role, [], sessionFor(route));
+  await waitForPageContent(page, route);
 }
 
 test.describe("axe - both themes", () => {
@@ -51,6 +58,7 @@ test.describe("axe - both themes", () => {
 
       await test.step("light theme", async () => {
         expect(await page.locator("html").getAttribute("data-theme")).toBe("light");
+        await waitForPageContent(page, route);
         await scan(page);
       });
 
@@ -59,6 +67,7 @@ test.describe("axe - both themes", () => {
         await page.reload({ waitUntil: "domcontentloaded" });
         await gotoHydrated(page, route);
         expect(await page.locator("html").getAttribute("data-theme")).toBe("dark");
+        await waitForPageContent(page, route);
         await scan(page);
       });
     });

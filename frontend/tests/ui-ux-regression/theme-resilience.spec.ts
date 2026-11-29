@@ -45,6 +45,7 @@ test.describe("dark surfaces", () => {
   for (const route of ["/", "/pricing", "/prepare", "/settings", "/admin/jobs"] as const) {
     test(`${route} has no pure-white container background in dark mode`, async ({ page }) => {
       await loadRoute(page, route, "dark", route.startsWith("/admin") ? "platform_admin" : "user");
+      if (route === "/admin/jobs") await expect(page.getByText("Filter the queue")).toBeVisible();
 
       const whites = await page.evaluate(() => {
         const offenders: string[] = [];

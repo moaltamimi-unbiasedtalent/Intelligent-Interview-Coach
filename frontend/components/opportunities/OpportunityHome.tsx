@@ -37,6 +37,7 @@ export function OpportunityHome({ opportunityId }: { opportunityId: number }) {
   // Destructive actions use the design-system dialog (focus starts on Cancel, Escape cancels,
   // both buttons lock while the write runs) instead of the browser's unthemed confirm().
   const [confirming, setConfirming] = useState<"archive" | "delete" | null>(null);
+  const [destructiveError, setDestructiveError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     setError(null);
@@ -63,33 +64,41 @@ export function OpportunityHome({ opportunityId }: { opportunityId: number }) {
   }, [opportunityId, load]);
 
   const archive = useCallback(async () => {
+    setDestructiveError(null);
     setConfirming("archive");
   }, []);
 
   const doArchive = useCallback(async () => {
     setBusy(true);
+    setDestructiveError(null);
     try {
       await api.opportunities.archive(opportunityId);
       await load();
+      setConfirming(null);
+    } catch {
+      setDestructiveError(t("states.genericError"));
     } finally {
       setBusy(false);
-      setConfirming(null);
     }
-  }, [opportunityId, load]);
+  }, [opportunityId, load, t]);
 
   const remove = useCallback(async () => {
+    setDestructiveError(null);
     setConfirming("delete");
   }, []);
 
   const doRemove = useCallback(async () => {
     setBusy(true);
+    setDestructiveError(null);
     try {
       await api.opportunities.remove(opportunityId);
       router.push("/opportunities");
     } catch {
+      setDestructiveError(t("states.genericError"));
+    } finally {
       setBusy(false);
     }
-  }, [opportunityId, router]);
+  }, [opportunityId, router, t]);
 
   if (error === "notfound") {
     return (
@@ -204,6 +213,7 @@ export function OpportunityHome({ opportunityId }: { opportunityId: number }) {
         title={confirming === "archive" ? t("opportunity.archive") : t("opportunity.delete")}
         confirmLabel={confirming === "archive" ? t("opportunity.archive") : t("opportunity.delete")}
         busy={busy}
+        error={destructiveError}
         onCancel={() => setConfirming(null)}
         onConfirm={() => { if (confirming === "archive") void doArchive(); else if (confirming === "delete") void doRemove(); }}
         testId="opportunity-confirm"

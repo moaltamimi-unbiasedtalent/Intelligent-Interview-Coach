@@ -64,7 +64,7 @@ export function account(role: Role) {
     platform_role: role,
     // The admin surfaces are gated by these; the API stays authoritative in production.
     admin_permissions: admin
-      ? ["platform.overview.read", "platform.jobs.read", "platform.users.read", "platform.reports.read", "platform.speech.read"]
+      ? ["platform.overview.read", "platform.jobs.read", "platform.users.read", "platform.reports.read", "platform.speech.read", "platform.flags.read"]
       : [],
     tier: "basic",
     status: "active",
@@ -192,6 +192,27 @@ export async function installApiMocks(page: Page, options: MockOptions = {}): Pr
 
     if (hit("/admin/readiness"))
       return json(route, { capabilities: [], summary: {}, vocabulary: { statuses: [], qualifiers: [] }, boundary: "" });
+    if (hit("/admin/jobs/diagnostics"))
+      return json(route, {
+        queue: { queued: 0, running: 0, failed: 0, succeeded: 0, cancelled: 0, retry_waiting: 0, stale_leases: 0, oldest_ready_age_seconds: null },
+        by_type: [],
+        workers: { seen_recently: 0, last_seen_at: null, stale_after_seconds: 60, items: [] },
+      });
+    if (hit("/admin/jobs/types"))
+      return json(route, [{ job_type: "diagnostic_noop", label: "Operational diagnostic", max_attempts: 2, manual_retry: true, cancellable_when_queued: true, idempotency: "diagnostic_noop" }]);
+    if (hit("/admin/jobs"))
+      return json(route, { items: [], total: 0, page: 1, page_size: 25 });
+    if (hit("/admin/speech"))
+      return json(route, {
+        environment: "test",
+        config: { stt_provider: "whisper", tts_provider: "kyutai", stt_enabled: false, tts_enabled: false, languages: ["en"], browser_stt_allowed: true, browser_tts_allowed: true, stt_timeout_seconds: 30, tts_timeout_seconds: 30, revision: 1, persisted: true },
+        stt: { provider: "whisper", configured: false, dependency_available: false, model_available: false, ready_for_offline_execution: false, validated_with_fixture: true, validated_with_genuine_model: "Not verified", live_authorized: false, operational: false, deployment: "test", blockers: ["Server providers are not active"], note: "" },
+        tts: { provider: "kyutai", configured: false, dependency_available: false, model_available: false, ready_for_offline_execution: false, validated_with_fixture: true, validated_with_genuine_model: "Not verified", live_authorized: false, operational: false, deployment: "test", blockers: ["Server providers are not active"], note: "" },
+        language_matrix: {
+          en: { product_authorized: true, stt_provider_supports: true, tts_provider_supports: true, tts_provider_unverified: false, admin_selected: true, effective_stt: false, effective_tts: false },
+        },
+        provider_facts: {}, authorization: {}, note: "Server speech is not active.",
+      });
 
     if (trace) console.log("[ui-ux mocks] unmatched:", new URL(url).pathname);
     return json(route, {});

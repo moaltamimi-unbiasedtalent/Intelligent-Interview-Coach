@@ -23,6 +23,8 @@ export function PreparationPackSection({ opportunityId }: { opportunityId: numbe
   const [open, setOpen] = useState<PackDetail | null>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
+  const [deleteBusy, setDeleteBusy] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     setFailed(false);
@@ -62,16 +64,22 @@ export function PreparationPackSection({ opportunityId }: { opportunityId: numbe
   const [pendingDelete, setPendingDelete] = useState<number | null>(null);
 
   const remove = async (id: number) => {
+    setDeleteError(null);
     setPendingDelete(id);
   };
 
   const doRemove = async (id: number) => {
+    setDeleteBusy(true);
+    setDeleteError(null);
     try {
       await api.preparationPacks.remove(id);
       if (open?.id === id) setOpen(null);
-    } finally {
       setPendingDelete(null);
       await load();
+    } catch {
+      setDeleteError(t("states.genericError"));
+    } finally {
+      setDeleteBusy(false);
     }
   };
 
@@ -144,6 +152,8 @@ export function PreparationPackSection({ opportunityId }: { opportunityId: numbe
         open={pendingDelete !== null}
         title={t("packUx.delete")}
         confirmLabel={t("packUx.delete")}
+        busy={deleteBusy}
+        error={deleteError}
         onCancel={() => setPendingDelete(null)}
         onConfirm={() => { if (pendingDelete !== null) void doRemove(pendingDelete); }}
         testId="pack-delete-confirm"
