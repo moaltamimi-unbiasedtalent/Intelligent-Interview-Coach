@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api, ApiError } from "@/lib/api/client";
 import { AuthCard, LabelledField } from "./AuthCard";
 import { Alert } from "@/components/ui/Alert";
@@ -22,6 +22,7 @@ export function RegisterForm() {
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const formRef = useRef<HTMLFormElement>(null);
 
   // A copied invitation link carries the code in the URL FRAGMENT (never sent to a server, a proxy log or a Referer header). Read it once, then
   // remove it from the address bar and history entry; it lives only in this component's state (never storage, never a cookie).
@@ -39,8 +40,19 @@ export function RegisterForm() {
   const onSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
-    if (password.length < MIN_PASSWORD) {
+    // Native constraints first (the form is `noValidate`, so this is the single, deliberate pass):
+    // focus the first invalid field and explain, instead of firing a request the server would reject.
+    const form = formRef.current;
+    const invalid = form?.querySelector<HTMLElement>(":invalid");
+    if (invalid) {
+      invalid.focus();
+      setError(t("states.validationError"));
+      return;
+    }
+    const strongEnough = password.length >= MIN_PASSWORD;
+    if (!strongEnough) {
       setError(t("auth.weakPassword", { min: MIN_PASSWORD }));
+      document.getElementById("password")?.focus();
       return;
     }
     setBusy(true);
@@ -92,7 +104,7 @@ export function RegisterForm() {
       }
     >
       <BetaPricingStatement className="mb-4 text-sm text-muted" testId="register-beta-pricing" />
-      <form onSubmit={onSubmit} className="space-y-4" noValidate>
+      <form ref={formRef} onSubmit={onSubmit} className="space-y-4" noValidate>
         {error ? <Alert tone="danger">{error}</Alert> : null}
         <LabelledField label={t("auth.invitationLabel")} htmlFor="invitation" hint={t("auth.invitationHint")}>
           <Input
@@ -119,6 +131,7 @@ export function RegisterForm() {
           <Input
             id="email"
             type="email"
+            inputMode="email"
             autoComplete="email"
             required
             value={email}
@@ -140,7 +153,7 @@ export function RegisterForm() {
             onChange={(e) => setPassword(e.target.value)}
           />
         </LabelledField>
-        <Button type="submit" disabled={busy} className="w-full">
+        <Button type="submit" disabled={busy} aria-busy={busy} className="w-full">
           {busy ? t("auth.creatingAccount") : t("auth.createAccount")}
         </Button>
       </form>

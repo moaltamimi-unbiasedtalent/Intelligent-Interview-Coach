@@ -118,7 +118,7 @@ export function DocumentUpload({
               value={category}
               onChange={(e) => setCategory(e.target.value)}
               disabled={busy}
-              className="rounded-lg border border-border bg-surface px-3 py-2 text-sm"
+              className="min-h-[44px] rounded-lg border border-border-strong bg-surface px-3 py-2 text-sm"
             >
               {DOCUMENT_CATEGORIES.map((c) => (
                 <option key={c} value={c}>{t(categoryLabelKey(c))}</option>
@@ -129,7 +129,7 @@ export function DocumentUpload({
         <div>
           {/* The native file control prints browser-language text ("Choose File / No file chosen"), so it is visually hidden and
               the visible button carries the catalogue label (06B). The input stays focusable, labelled and in the DOM. */}
-          <label className="mb-1 inline-flex min-h-[44px] cursor-pointer items-center rounded-lg border border-border bg-surface px-3 text-sm font-medium text-foreground focus-within:outline focus-within:outline-2 focus-within:outline-accent">
+          <label className="mb-1 inline-flex min-h-[44px] cursor-pointer items-center rounded-lg border border-border-strong bg-surface px-3 text-sm font-medium text-foreground focus-within:outline focus-within:outline-2 focus-within:outline-accent">
             {t("documents.chooseFile")}
           <input
             ref={inputRef}

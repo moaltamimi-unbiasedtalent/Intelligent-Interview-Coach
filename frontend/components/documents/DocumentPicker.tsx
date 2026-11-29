@@ -60,7 +60,7 @@ export function DocumentPicker({
           value={value ?? ""}
           disabled={disabled}
           onChange={(e) => onChange(e.target.value ? Number(e.target.value) : null)}
-          className="min-h-[44px] rounded-lg border border-border bg-surface px-2 text-sm"
+          className="min-h-[44px] rounded-lg border border-border-strong bg-surface px-2 text-sm"
         >
           <option value="">{t("prepctx.noneSelected")}</option>
           {selectable.map((d) => (
@@ -77,7 +77,7 @@ export function DocumentPicker({
         onClick={() => setShowUpload((s) => !s)}
         aria-expanded={showUpload}
         disabled={disabled}
-        className="justify-self-start text-sm font-medium text-accent hover:underline disabled:opacity-50"
+        className="hit-44 inline-flex min-h-[24px] items-center justify-self-start text-sm font-medium text-accent hover:underline disabled:opacity-50"
       >
         {showUpload ? t("prepctx.hideUpload") : t("prepctx.uploadNew")}
       </button>

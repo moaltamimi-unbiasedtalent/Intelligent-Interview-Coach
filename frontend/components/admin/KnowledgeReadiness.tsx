@@ -79,7 +79,7 @@ export function KnowledgeReadinessPanels({ canTest }: { canTest: boolean }) {
                   </thead>
                   <tbody>
                     {active.data.items.map((i) => (
-                      <tr key={i.version_public_id} className="border-t border-default">
+                      <tr key={i.version_public_id} className="border-t border-border">
                         <th scope="row" className="py-1 pr-4 text-left font-medium [overflow-wrap:anywhere]">{i.title}</th>
                         <td className="py-1 pr-4">{i.version}</td>
                         <td className="py-1 pr-4">{i.source_type}</td>
@@ -173,7 +173,7 @@ function EnvironmentIdentity({ env }: { env: KnowledgeEnvironment }) {
             </thead>
             <tbody>
               {env.collections.map((c) => (
-                <tr key={c.collection_id} className="border-t border-default">
+                <tr key={c.collection_id} className="border-t border-border">
                   <th scope="row" className="py-1 pr-4 text-left font-medium">{c.collection_id}</th>
                   <td className="py-1 pr-4">{COLLECTION_LAYER_LABEL[c.role] ?? "Governed"}</td>
                   <td className="py-1 pr-4">{c.chunk_count ?? "unreadable"}</td>
@@ -274,7 +274,7 @@ function RetrievalTest() {
       <p className="text-xs text-muted">This tests the active Knowledge retrieval path. It does not call Mo or an LLM.</p>
       <form onSubmit={submit} className="flex flex-wrap items-end gap-3" aria-label="Test knowledge retrieval">
         <label className="grid gap-1 text-xs text-muted">Test query
-          <input className={field} value={query} onChange={(e) => setQuery(e.target.value)} maxLength={300} required />
+          <input className={field} autoComplete="off" value={query} onChange={(e) => setQuery(e.target.value)} maxLength={300} required />
         </label>
         <button type="submit" className={btn} disabled={busy || !query.trim()}>{busy ? "Testing..." : "Test retrieval"}</button>
       </form>

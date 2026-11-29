@@ -49,6 +49,7 @@ export function ForgotPasswordForm() {
             <Input
               id="email"
               type="email"
+              inputMode="email"
               autoComplete="email"
               required
               value={email}

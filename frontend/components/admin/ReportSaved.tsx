@@ -110,12 +110,12 @@ export function SavedReports({ family, list, definition, loaded, onLoad, onChang
       {list.items.length === 0 ? <p className="text-sm text-muted">No saved reports yet.</p> : (
         <ul className="grid gap-2">
           {list.items.map((s) => (
-            <li key={s.id} className="grid gap-1 rounded border border-default p-2">
+            <li key={s.id} className="grid gap-1 rounded border border-border p-2">
               <div className="flex flex-wrap items-center gap-2">
                 {renaming?.id === s.id ? (
                   <form className="flex flex-wrap items-center gap-2" onSubmit={(e) => { e.preventDefault(); rename(s, renaming.value); }}>
                     <label className="grid gap-1 text-sm">New name
-                      <input className={field} value={renaming.value} maxLength={60} onChange={(e) => setRenaming({ id: s.id, value: e.target.value })} />
+                      <input className={field} autoComplete="off" value={renaming.value} maxLength={60} onChange={(e) => setRenaming({ id: s.id, value: e.target.value })} />
                     </label>
                     <button type="submit" className={btn} disabled={busy}>Save name</button>
                     <button type="button" className={btn} onClick={() => setRenaming(null)}>Cancel</button>
@@ -147,11 +147,11 @@ export function SavedReports({ family, list, definition, loaded, onLoad, onChang
           ))}
         </ul>
       )}
-      <form onSubmit={create} className="grid gap-2 border-t border-default pt-2">
+      <form onSubmit={create} className="grid gap-2 border-t border-border pt-2">
         <h3 className="text-sm font-semibold">Save the current definition</h3>
         <div className="flex flex-wrap items-end gap-3">
           <label className="grid gap-1 text-sm">Name (3 to 60 characters)
-            <input className={field} value={name} minLength={3} maxLength={60} onChange={(e) => setName(e.target.value)} autoComplete="off" />
+            <input className={field} autoComplete="off" value={name} minLength={3} maxLength={60} onChange={(e) => setName(e.target.value)} />
           </label>
           <label className="flex items-center gap-2 text-sm">
             <input type="checkbox" checked={shared} onChange={(e) => setShared(e.target.checked)} /> Share with other administrators

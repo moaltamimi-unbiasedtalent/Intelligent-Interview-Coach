@@ -130,10 +130,10 @@ function Audit() {
           </select>
         </label>
         <label className="grid gap-1 text-sm">Result
-          <input className={field} value={result} maxLength={32} onChange={(e) => { setResult(e.target.value); setPage(1); }} />
+          <input className={field} autoComplete="off" value={result} maxLength={32} onChange={(e) => { setResult(e.target.value); setPage(1); }} />
         </label>
         <label className="grid gap-1 text-sm">Request ID
-          <input className={field} value={requestId} maxLength={64} onChange={(e) => { setRequestId(e.target.value); setPage(1); }} />
+          <input className={field} autoComplete="off" value={requestId} maxLength={64} onChange={(e) => { setRequestId(e.target.value); setPage(1); }} />
         </label>
         <label className="grid gap-1 text-sm">Period
           <select className={field} value={period} onChange={(e) => { setPeriod(e.target.value); setPage(1); }}>
@@ -289,7 +289,7 @@ function CreateIncident({ open, onClose, onCreated, services, severities }: { op
       }}>
       <p className="text-xs">Operational metadata only. Do not paste candidate content, credentials or secrets.</p>
       <label className="grid gap-1 text-xs text-muted">Title
-        <input className={field} value={title} maxLength={160} onChange={(e) => setTitle(e.target.value)} />
+        <input className={field} autoComplete="off" value={title} maxLength={160} onChange={(e) => setTitle(e.target.value)} />
       </label>
       <label className="grid gap-1 text-xs text-muted">Severity
         <select className={field} value={severity} onChange={(e) => setSeverity(e.target.value)}>{severities.map((s) => <option key={s} value={s}>{s}</option>)}</select>
@@ -344,7 +344,7 @@ function IncidentBody({ d, canManage, reload }: { d: IncidentDetail; canManage: 
           </div>
           <div className="flex flex-wrap items-end gap-2">
             <label className="grid gap-1">Link a support ticket (identifier only)
-              <input className={field} value={ticket} maxLength={32} onChange={(e) => setTicket(e.target.value)} />
+              <input className={field} autoComplete="off" value={ticket} maxLength={32} onChange={(e) => setTicket(e.target.value)} />
             </label>
             <button type="button" className={btn} disabled={!ticket.trim()} onClick={() => guard(async () => { await api.admin.linkIncidentTicket(d.public_id, ticket.trim(), d.revision); setTicket(""); })}>Link ticket</button>
           </div>

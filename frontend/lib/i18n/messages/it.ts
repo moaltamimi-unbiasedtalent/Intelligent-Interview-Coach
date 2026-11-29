@@ -50,6 +50,8 @@ const it: Catalog = {
     forbidden: "Non hai accesso a questo.",
     accessDeniedTitle: "Accesso negato",
     notFound: "Non abbiamo trovato ciò che cercavi.",
+    pageNotFoundTitle: "Pagina non trovata",
+    backToApp: "Vai ad Ask4Mo",
     validationError: "Controlla le informazioni e riprova.",
     conflict: "L’operazione è già in corso. Attendi un momento e riprova.",
     retry: "Riprova",

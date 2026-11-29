@@ -60,6 +60,43 @@ jobs:
           retention-days: 14
           if-no-files-found: ignore
 
+  ui-ux-regression:
+    name: UI/UX + accessibility regression
+    # Rounds 1-2 lock-in (docs/UI_UX_COMPLIANCE_AUDIT.md, docs/UI_UX_DEEP_AUDIT_R2.md): axe scans in
+    # both themes, reflow/target-size geometry at three viewports, keyboard/focus/motion behaviour and
+    # dark-mode resilience. Backend-free (all /api/v1 traffic is mocked in the browser) and
+    # deterministic (one worker, no retries). The suite builds and starts Next.js itself on :3102.
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Install (reproducible)
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+      - name: Run the UI/UX + accessibility regression suite
+        env:
+          CI: "true"
+        run: npm run test:ui-ux
+      - name: Upload Playwright traces and the axe report on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ui-ux-regression-diagnostics
+          path: |
+            frontend/test-results/
+            frontend/playwright-report-ui-ux/
+          retention-days: 14
+          if-no-files-found: ignore
+
   legacy-streamlit-smoke:
     name: Legacy Streamlit smoke
     # Legacy Sprint 3 browser smoke over the Streamlit app (Live OFF/ON). Retained as

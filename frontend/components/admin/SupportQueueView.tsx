@@ -37,7 +37,7 @@ function Body() {
         <form onSubmit={submit} className="flex flex-wrap items-end gap-3" role="search" aria-label="Filter support tickets">
           <label className="grid gap-1 text-xs text-muted">
             Reference, email or account id
-            <input className={field} value={draft.q ?? ""} onChange={set("q")} maxLength={320} />
+            <input className={field} autoComplete="off" value={draft.q ?? ""} onChange={set("q")} maxLength={320} />
           </label>
           <Select name="Status" value={draft.status} options={STATUSES} onChange={set("status")} />
           <Select name="Category" value={draft.category} options={CATEGORIES} onChange={set("category")} />
@@ -63,7 +63,7 @@ function Body() {
                   </thead>
                   <tbody>
                     {loaded.data.items.map((tk) => (
-                      <tr key={tk.id} className="border-t border-default">
+                      <tr key={tk.id} className="border-t border-border">
                         <th scope="row" className="py-1 pr-4 text-left font-medium [overflow-wrap:anywhere]">
                           <Link href={`/admin/support/${tk.public_id}`} className="underline underline-offset-2">{tk.subject}</Link>
                           <span className="block text-xs font-normal text-muted">{tk.owner_email ?? `Account ${tk.owner_user_id}`}</span>

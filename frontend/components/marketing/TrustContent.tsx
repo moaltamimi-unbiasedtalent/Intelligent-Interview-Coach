@@ -84,7 +84,7 @@ export function TrustContent() {
           />
           <span aria-hidden="true" className="absolute inset-0 bg-gradient-to-t from-black via-black/45 to-black/10" />
         </figure>
-        <div className="absolute inset-x-0 bottom-0 z-10 p-8 md:p-14">
+        <div className="absolute inset-x-0 bottom-0 z-raised p-8 md:p-14">
           <p className="text-xs font-semibold uppercase tracking-[0.18em] text-white/65">{t("marketing.trustTitle")}</p>
           <h1 id="trust-page-title" className="mt-3 max-w-4xl text-5xl font-bold tracking-tight md:text-7xl">{t("trust.privateTerm")}.</h1>
           <p className="mt-5 max-w-2xl text-lg leading-relaxed text-white/75">{t("marketing.trustSubtitle")}</p>
@@ -93,12 +93,12 @@ export function TrustContent() {
 
       <section className="mt-8 grid gap-4 md:grid-cols-2" aria-label={t("marketing.trustTitle")}>
         {PRINCIPLES.map(([icon, termKey, descKey], index) => (
-          <article key={termKey} className={index === 0 ? "min-h-64 rounded-[1.75rem] bg-[#183f42] p-7 text-white shadow-sm md:p-9" : index === 1 ? "min-h-64 rounded-[1.75rem] bg-[#e9e2f0] p-7 text-[#173f42] md:p-9" : index === 2 ? "min-h-64 rounded-[1.75rem] bg-[#f4cdb9] p-7 text-[#173f42] md:p-9" : "min-h-64 rounded-[1.75rem] border border-border bg-surface p-7 shadow-sm md:p-9" + (index === 4 ? " md:col-span-2 md:min-h-0" : "")}>
-            <span className={index === 0 ? "grid h-12 w-12 place-items-center rounded-full bg-white/10 text-[#a9d7cd]" : "grid h-12 w-12 place-items-center rounded-full bg-white/70 text-[#173f42]"}>
+          <article key={termKey} className={index === 0 ? "min-h-64 rounded-[1.75rem] bg-brand-deep p-7 text-white shadow-sm md:p-9" : index === 1 ? "min-h-64 rounded-[1.75rem] bg-brand-lavender p-7 text-brand-ink md:p-9" : index === 2 ? "min-h-64 rounded-[1.75rem] bg-brand-peach p-7 text-brand-ink md:p-9" : "min-h-64 rounded-[1.75rem] border border-border bg-surface p-7 shadow-sm md:p-9" + (index === 4 ? " md:col-span-2 md:min-h-0" : "")}>
+            <span className={index === 0 ? "grid h-12 w-12 place-items-center rounded-full bg-white/10 text-brand-mint-line" : "grid h-12 w-12 place-items-center rounded-full bg-white/80 text-brand-deep"}>
               <MarketingIcon name={icon} className="h-5 w-5" />
             </span>
             <h2 className="mt-8 text-2xl font-bold md:text-3xl">{t(termKey)}</h2>
-            <p className={index === 0 ? "mt-3 max-w-xl text-sm leading-relaxed text-white/70" : index === 1 || index === 2 ? "mt-3 max-w-xl text-sm leading-relaxed text-[#43595a]" : "mt-3 max-w-xl text-sm leading-relaxed text-muted"}>{t(descKey)}</p>
+            <p className={index === 0 ? "mt-3 max-w-xl text-sm leading-relaxed text-white/90" : index === 1 || index === 2 ? "mt-3 max-w-xl text-sm leading-relaxed text-brand-ink-muted" : "mt-3 max-w-xl text-sm leading-relaxed text-muted"}>{t(descKey)}</p>
           </article>
         ))}
       </section>

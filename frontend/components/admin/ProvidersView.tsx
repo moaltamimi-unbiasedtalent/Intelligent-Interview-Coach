@@ -63,7 +63,7 @@ export function MonitoringPanel({ monitoring }: { monitoring: unknown }) {
           </thead>
           <tbody>
             {m.signals.map((s) => (
-              <tr key={s.code} className="border-t border-default">
+              <tr key={s.code} className="border-t border-border">
                 <th scope="row" className="py-1 pr-4 text-left font-medium">{SIGNAL_LABELS[s.code] ?? s.code.replace(/_/g, " ")}</th>
                 <td className="py-1 pr-4"><StatusLabel tone={SIGNAL_TONE[s.status]}>{SIGNAL_TEXT[s.status]}</StatusLabel></td>
               </tr>
@@ -96,7 +96,7 @@ function Body() {
                 </thead>
                 <tbody>
                   {loaded.data.providers.map((p) => (
-                    <tr key={p.provider_id} className="border-t border-default">
+                    <tr key={p.provider_id} className="border-t border-border">
                       <th scope="row" className="py-1 pr-4 text-left font-medium">{p.label}</th>
                       <td className="py-1 pr-4">
                         <StatusLabel tone={p.configured ? "ok" : "neutral"}>{p.configured ? "Configured" : "Not configured"}</StatusLabel>

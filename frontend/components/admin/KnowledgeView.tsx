@@ -48,7 +48,7 @@ function Body() {
               <form onSubmit={submit} className="flex flex-wrap items-end gap-3" role="search" aria-label="Filter knowledge sources">
                 <label className="grid gap-1 text-xs text-muted">
                   Search by name, publisher or reference
-                  <input className={field} value={draft.q ?? ""} onChange={set("q")} maxLength={80} />
+                  <input className={field} autoComplete="off" value={draft.q ?? ""} onChange={set("q")} maxLength={80} />
                 </label>
                 <Select name="State" value={draft.state} options={meta.data.states.map((s) => [s, stateText(s)])} onChange={set("state")} />
                 <Select name="Language" value={draft.language} options={meta.data.languages.map((l) => [l, l])} onChange={set("language")} />
@@ -85,7 +85,7 @@ function Body() {
                   </thead>
                   <tbody>
                     {loaded.data.items.map((r) => (
-                      <tr key={r.source_public_id} className="border-t border-default">
+                      <tr key={r.source_public_id} className="border-t border-border">
                         <th scope="row" className="py-1 pr-4 text-left font-medium [overflow-wrap:anywhere]">
                           <Link href={`/admin/knowledge/${r.source_public_id}`} className="underline underline-offset-2">{r.title}</Link>
                           <span className="block text-xs font-normal text-muted">{r.publisher || "Publisher not recorded"}</span>
@@ -138,7 +138,7 @@ function CuratedCorpusPanel() {
               </thead>
               <tbody>
                 {curated.data.sources.map((r) => (
-                  <tr key={r.source_id} className="border-t border-default">
+                  <tr key={r.source_id} className="border-t border-border">
                     <th scope="row" className="py-1 pr-4 text-left font-medium [overflow-wrap:anywhere]">
                       {r.title}
                       {r.source_url ? <span className="block text-xs font-normal text-muted">{r.source_url}</span> : null}

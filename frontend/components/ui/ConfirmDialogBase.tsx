@@ -88,7 +88,7 @@ export function ConfirmDialogBase({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 p-3 sm:items-center"
+      className="fixed inset-0 z-modal flex items-end justify-center bg-black/50 p-3 sm:items-center"
       onMouseDown={(e) => {
         if (e.target === e.currentTarget && !busy) onCancel();
       }}
@@ -120,7 +120,7 @@ export function ConfirmDialogBase({
             type="button"
             onClick={onCancel}
             disabled={busy}
-            className="min-h-[44px] rounded border border-border px-4 text-sm font-semibold text-foreground hover:bg-surface-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2 disabled:opacity-50"
+            className="min-h-[44px] rounded border border-border-strong px-4 text-sm font-semibold text-foreground hover:bg-surface-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2 disabled:opacity-50"
           >
             {cancelLabel}
           </button>

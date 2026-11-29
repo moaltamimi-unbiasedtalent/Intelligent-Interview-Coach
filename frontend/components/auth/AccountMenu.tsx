@@ -54,6 +54,26 @@ export function AccountMenu() {
     };
   }, [open, close]);
 
+  // Roving focus inside the menu (WAI-ARIA menu pattern), matching MoreMenu and LanguageMenu.
+  const onMenuKeyDown = (e: React.KeyboardEvent) => {
+    const items = Array.from(rootRef.current?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? []);
+    if (items.length === 0) return;
+    const idx = items.indexOf(document.activeElement as HTMLElement);
+    if (e.key === "ArrowDown") {
+      e.preventDefault();
+      items[(idx + 1) % items.length]?.focus();
+    } else if (e.key === "ArrowUp") {
+      e.preventDefault();
+      items[(idx - 1 + items.length) % items.length]?.focus();
+    } else if (e.key === "Home") {
+      e.preventDefault();
+      items[0]?.focus();
+    } else if (e.key === "End") {
+      e.preventDefault();
+      items[items.length - 1]?.focus();
+    }
+  };
+
   if (status === "loading") {
     return <span className="h-8 w-8 animate-pulse rounded-full bg-surface-2" aria-hidden />;
   }
@@ -62,7 +82,7 @@ export function AccountMenu() {
     return (
       <Link
         href="/sign-in"
-        className="inline-flex min-h-[36px] items-center rounded border border-border px-3 text-sm font-semibold text-foreground hover:bg-surface-2"
+        className="inline-flex min-h-[36px] items-center rounded border border-border-strong px-3 text-sm font-semibold text-foreground hover:bg-surface-2"
       >
         {t("common.signIn")}
       </Link>
@@ -86,7 +106,7 @@ export function AccountMenu() {
         aria-label={t("nav.account")}
         title={account.email || t("nav.account")}
         onClick={() => setOpen((v) => !v)}
-        className="grid h-8 w-8 place-items-center rounded-full bg-secondary text-xs font-bold text-[#3a3324]"
+        className="hit-44 grid h-8 w-8 place-items-center rounded-full border border-border-strong bg-secondary text-xs font-bold text-secondary-foreground transition-transform active:scale-95"
       >
         {initials(account.email, account.display_name)}
       </button>
@@ -96,13 +116,14 @@ export function AccountMenu() {
           id={menuId}
           role="menu"
           aria-label={t("nav.account")}
-          className="absolute right-0 z-40 mt-1 w-52 overflow-hidden rounded-[10px] border border-border bg-surface shadow-soft"
+          onKeyDown={onMenuKeyDown}
+          className="absolute right-0 z-overlay mt-1 w-52 overflow-hidden rounded-[10px] border border-border bg-surface shadow-soft"
         >
           <Link
             href="/account"
             role="menuitem"
             onClick={() => close()}
-            className="flex min-h-[44px] items-center px-3.5 py-2 text-sm font-medium text-foreground hover:bg-surface-2 focus:bg-surface-2 focus:outline-none"
+            className="flex min-h-[44px] items-center px-3.5 py-2 text-sm font-medium text-foreground hover:bg-surface-2 focus:bg-surface-2"
           >
             {t("nav.account")}
           </Link>
@@ -110,7 +131,7 @@ export function AccountMenu() {
             href="/settings"
             role="menuitem"
             onClick={() => close()}
-            className="flex min-h-[44px] items-center px-3.5 py-2 text-sm font-medium text-foreground hover:bg-surface-2 focus:bg-surface-2 focus:outline-none"
+            className="flex min-h-[44px] items-center px-3.5 py-2 text-sm font-medium text-foreground hover:bg-surface-2 focus:bg-surface-2"
           >
             {t("settings.title")}
           </Link>
@@ -118,7 +139,7 @@ export function AccountMenu() {
             href="/account/data"
             role="menuitem"
             onClick={() => close()}
-            className="flex min-h-[44px] items-center px-3.5 py-2 text-sm font-medium text-foreground hover:bg-surface-2 focus:bg-surface-2 focus:outline-none"
+            className="flex min-h-[44px] items-center px-3.5 py-2 text-sm font-medium text-foreground hover:bg-surface-2 focus:bg-surface-2"
           >
             {t("trustUx.navDataPrivacy")}
           </Link>
@@ -126,7 +147,7 @@ export function AccountMenu() {
             href="/trust"
             role="menuitem"
             onClick={() => close()}
-            className="flex min-h-[44px] items-center px-3.5 py-2 text-sm font-medium text-foreground hover:bg-surface-2 focus:bg-surface-2 focus:outline-none"
+            className="flex min-h-[44px] items-center px-3.5 py-2 text-sm font-medium text-foreground hover:bg-surface-2 focus:bg-surface-2"
           >
             {t("trustUx.navTrust")}
           </Link>
@@ -135,7 +156,7 @@ export function AccountMenu() {
               type="button"
               role="menuitem"
               onClick={handleSignOut}
-              className="flex w-full min-h-[44px] items-center px-3.5 py-2 text-left text-sm text-muted hover:bg-surface-2 hover:text-foreground focus:bg-surface-2 focus:outline-none"
+              className="flex w-full min-h-[44px] items-center px-3.5 py-2 text-left text-sm text-muted hover:bg-surface-2 hover:text-foreground focus:bg-surface-2"
             >
               {t("common.signOut")}
             </button>

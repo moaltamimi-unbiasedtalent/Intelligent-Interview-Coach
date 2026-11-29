@@ -54,9 +54,10 @@ export function JourneyChrome({ journey }: { journey?: PreparationJourney }) {
               >
                 <div className="flex items-center gap-1.5">
                   <span aria-hidden className="text-sm">{icon(status)}</span>
-                  <span className="truncate text-sm font-semibold">{label}</span>
+                  <span className="break-words text-sm font-semibold">{label}</span>
                 </div>
-                <p className="mt-0.5 hidden truncate text-xs text-muted sm:block">{hint}</p>
+                {/* Two lines maximum; the full sentence stays available on hover and to assistive tech. */}
+                <p className="mt-0.5 hidden line-clamp-2 break-words text-xs text-muted sm:block" title={hint}>{hint}</p>
                 <span className="sr-only">
                   {label}: {t(STATUS_KEY[status])}. {hint}.
                 </span>

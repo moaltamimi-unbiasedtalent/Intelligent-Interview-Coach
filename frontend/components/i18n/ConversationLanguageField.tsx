@@ -38,7 +38,7 @@ export function ConversationLanguageField({
         value={value}
         disabled={disabled || noneAvailable}
         onChange={(e) => onChange(e.target.value as AppLocale)}
-        className="min-h-[44px] w-full max-w-xs rounded-lg border border-border bg-surface px-2 text-sm"
+        className="min-h-[44px] w-full max-w-xs rounded-lg border border-border-strong bg-surface px-2 text-sm"
       >
         {options.map((l) => (
           <option key={l.code} value={l.code}>{l.unqualified ? `${l.nativeLabel} (${t("common.languageUnqualified")})` : l.nativeLabel}</option>

@@ -54,8 +54,8 @@ export function AgentProfileSelector({
               title={t(opt.descKey)}
               className={
                 active
-                  ? "min-h-[40px] rounded-lg bg-accent px-3.5 text-sm font-semibold text-accent-foreground"
-                  : "min-h-[40px] rounded-lg border border-border px-3.5 text-sm font-medium"
+                  ? "hit-44 min-h-[40px] rounded-lg bg-accent px-3.5 text-sm font-semibold text-accent-foreground"
+                  : "hit-44 min-h-[40px] rounded-lg border border-border-strong px-3.5 text-sm font-medium"
               }
             >
               <span>{t(opt.labelKey)}</span>

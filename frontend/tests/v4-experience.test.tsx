@@ -338,8 +338,10 @@ describe("V4.3 refinements", () => {
 
   it("presents independent research as context, links to the original sources and avoids claiming Ask4Mo outcomes", () => {
     const { container } = wrap(<ResearchEvidence />);
-    expect(container.firstElementChild?.className).toContain("bg-[#e9e2f0]");
-    expect(container.firstElementChild?.className).not.toContain("bg-[#183f42]");
+    // Theme-aware brand token (was a literal hex; same lavender in light mode, a dark
+    // counterpart in dark mode so the panel is no longer a full-brightness block).
+    expect(container.firstElementChild?.className).toContain("bg-brand-lavender");
+    expect(container.firstElementChild?.className).not.toContain("bg-brand-deep");
     expect(container.textContent).toContain("36% → 63%");
     expect(container.textContent).toContain("358");
     expect(container.textContent).toContain(t("researchEvidence.caveat"));
@@ -352,7 +354,7 @@ describe("V4.3 refinements", () => {
   it("restores a richer, controllable product-facts carousel on the homepage", () => {
     const { container } = wrap(<MarketingHome />);
     const carousel = screen.getByTestId("proof-carousel");
-    expect(carousel.className).toContain("bg-[#183f42]");
+    expect(carousel.className).toContain("bg-brand-deep");
     expect(carousel.textContent).toContain(t("marketing.systemTitle"));
     expect(carousel.textContent).toContain(t("marketing.systemLead"));
     expect(within(carousel).getAllByRole("button", { name: /fact/i })).toHaveLength(4);

@@ -184,7 +184,7 @@ function BuilderBody({ family, registry }: { family: ReportFamily; registry: Rep
         <p className="text-xs text-muted">Report types the API lists for your role. Choose one to start a definition.</p>
         <ul className="grid gap-3 sm:grid-cols-2">
           {registry.report_types.map((t) => (
-            <li key={t.report_id} className="grid gap-1 rounded border border-default p-3">
+            <li key={t.report_id} className="grid gap-1 rounded border border-border p-3">
               <h3 className="text-sm font-semibold">{t.title}</h3>
               <p className="text-xs text-muted">{t.description}</p>
               <p className="text-xs">{t.metrics.length} metrics. Windows: {t.windows.join(", ")}.</p>

@@ -186,7 +186,7 @@ export function InterviewSessionSetup({ onCreated, opportunityId = null }: {
                 value={careerLevel}
                 onChange={(e) => setSelectedCareerLevel(e.target.value)}
                 disabled={busy || options.state.status === "loading"}
-                className="min-h-[44px] rounded border border-border bg-surface px-2 text-sm"
+                className="min-h-[44px] rounded border border-border-strong bg-surface px-2 text-sm"
                 aria-label={t("practice.careerLevel")}
               >
                 {options.state.status === "loading" ? <option value="">{t("common.loading")}</option> : null}
@@ -206,7 +206,7 @@ export function InterviewSessionSetup({ onCreated, opportunityId = null }: {
           type="button"
           onClick={() => setShowCustomise((s) => !s)}
           aria-expanded={showCustomise}
-          className="mt-3 text-sm font-medium text-accent"
+          className="mt-3 inline-flex min-h-[24px] items-center text-sm font-medium text-accent"
         >
           {showCustomise ? `− ${t("practice.hideOptions")}` : `＋ ${t("practice.customise")}`}
         </button>
@@ -239,7 +239,7 @@ export function InterviewSessionSetup({ onCreated, opportunityId = null }: {
                   value={difficulty}
                   onChange={(e) => setDifficulty(e.target.value)}
                   disabled={busy}
-                  className="min-h-[44px] rounded border border-border bg-surface px-2 text-sm"
+                  className="min-h-[44px] rounded border border-border-strong bg-surface px-2 text-sm"
                   aria-label={t("practice.difficulty")}
                 >
                   <option value="">{t("practice.difficultyDefault")}</option>

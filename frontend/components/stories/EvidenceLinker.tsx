@@ -64,7 +64,7 @@ export function EvidenceLinker({ story, onChanged }: { story: StoryOut; onChange
     } finally { setBusy(false); }
   }
 
-  const selectCls = "min-h-[44px] w-full rounded border border-border bg-surface px-2 text-sm";
+  const selectCls = "min-h-[44px] w-full rounded border border-border-strong bg-surface px-2 text-sm";
   return (
     <div className="mt-2 rounded-lg border border-border p-3" role="group" aria-labelledby={`${uid}-h`}>
       <h4 id={`${uid}-h`} className="text-sm font-semibold text-foreground">{t("storyBank.linkTitle")}</h4>

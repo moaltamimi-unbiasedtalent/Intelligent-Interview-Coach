@@ -129,9 +129,9 @@ export function ErrorState({
       aria-busy={retrying}
       className={
         (isSection
-          ? "mt-2 min-h-[36px] border border-border px-3 hover:bg-surface-2"
+          ? "mt-2 min-h-[36px] border border-border-strong px-3 hover:bg-surface-2"
           : isFatal
-            ? "mt-5 min-h-[40px] border border-border px-4 hover:bg-surface-2"
+            ? "mt-5 min-h-[40px] border border-border-strong px-4 hover:bg-surface-2"
             : "min-h-[40px] bg-accent px-4 text-accent-foreground hover:brightness-[1.06]") +
         " rounded text-sm font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2 disabled:cursor-not-allowed disabled:opacity-60"
       }

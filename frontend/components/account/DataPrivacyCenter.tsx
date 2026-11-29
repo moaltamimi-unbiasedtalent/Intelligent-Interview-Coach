@@ -233,7 +233,7 @@ export function DataPrivacyCenter() {
   const excluded = ["excFiles", "excAudit", "excOthers", "excInternal", "excSupportNotes", "excPreparationContent"];
   const retention = ["retentionActive", "retentionDelete", "retentionSecurity", "retentionProviders"];
   const accountDeleted = ["accDelOpportunities", "accDelDocuments", "accDelMemories", "accDelInterviews", "accDelSharing", "accDelAccount"];
-  const linkCls = "inline-flex min-h-[44px] items-center rounded border border-border px-3 text-sm font-semibold text-foreground hover:bg-surface-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2";
+  const linkCls = "inline-flex min-h-[44px] items-center rounded border border-border-strong px-3 text-sm font-semibold text-foreground hover:bg-surface-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2";
 
   const dialogOpen = (pending !== null && dialogCopy !== null) || accountOpen;
 
@@ -264,7 +264,7 @@ export function DataPrivacyCenter() {
                 <CardBody className="space-y-1">
                   <p className="flex items-baseline justify-between gap-2">
                     <span className="text-sm font-semibold text-foreground">{c.label}</span>
-                    <span className="text-lg font-semibold text-foreground" data-testid={`dp-count-${c.id}`}>
+                    <span className="text-lg font-semibold tabular-nums text-foreground" data-testid={`dp-count-${c.id}`}>
                       {c.error ? "-" : c.n === null ? "…" : c.n}
                     </span>
                   </p>

@@ -163,10 +163,10 @@ export function PreparationTools({ onContext }: { onContext: (p: PrepContextPatc
           <h3 className="text-base font-semibold">{t("prepare.tool3Title")}</h3>
           <div className="flex flex-wrap gap-3">
             <label className="text-sm">{t("prepare.daysUntilInterview")}
-              <Input type="number" min={1} max={365} value={days} onChange={(e) => setDays(Number(e.target.value))} className="mt-1 w-28" />
+              <Input type="number" inputMode="numeric" min={1} max={365} value={days} onChange={(e) => setDays(Number(e.target.value))} className="mt-1 w-28" />
             </label>
             <label className="text-sm">{t("prepare.hoursPerWeek")}
-              <Input type="number" min={1} max={80} step={0.5} value={hours} onChange={(e) => setHours(Number(e.target.value))} className="mt-1 w-28" />
+              <Input type="number" inputMode="decimal" min={1} max={80} step={0.5} value={hours} onChange={(e) => setHours(Number(e.target.value))} className="mt-1 w-28" />
             </label>
           </div>
           <div>

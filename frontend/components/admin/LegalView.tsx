@@ -55,7 +55,7 @@ function Body() {
                     <thead><tr className="text-xs text-muted">{["Version", "State", "Effective", "Published", "Reference", "Content hash", "Acceptances", ""].map((c, i) => <th key={i} scope="col" className="py-1 pr-4 font-medium">{c}</th>)}</tr></thead>
                     <tbody>
                       {doc.versions.map((v) => (
-                        <tr key={v.id} className="border-t border-default">
+                        <tr key={v.id} className="border-t border-border">
                           <th scope="row" className="py-1 pr-4 text-left font-medium">{v.version}{v.is_baseline ? " (baseline)" : ""}</th>
                           <td className="py-1 pr-4"><StatusLabel tone={v.state === "published" ? "ok" : "neutral"}>{STATE_LABEL[v.state] ?? v.state}</StatusLabel></td>
                           <td className="py-1 pr-4">{v.effective_at ?? "Not recorded"}</td>
@@ -109,16 +109,16 @@ function DraftForm({ code, title, onDone }: { code: string; title: string; onDon
   return (
     <form onSubmit={submit} className="grid gap-3 sm:grid-cols-2" aria-label={`Register a draft ${title} version`}>
       <label className="grid gap-1 text-xs text-muted">New version label
-        <input className={field} value={v.version} onChange={set("version")} maxLength={32} required aria-describedby={error ? `${id}-error` : undefined} />
+        <input className={field} autoComplete="off" value={v.version} onChange={set("version")} maxLength={32} required aria-describedby={error ? `${id}-error` : undefined} />
       </label>
       <label className="grid gap-1 text-xs text-muted">Page path or https reference
-        <input className={field} value={v.content_ref} onChange={set("content_ref")} maxLength={300} required />
+        <input className={field} autoComplete="off" value={v.content_ref} onChange={set("content_ref")} maxLength={300} required />
       </label>
       <label className="grid gap-1 text-xs text-muted">Content hash (SHA-256, 64 hex characters)
-        <input className={field} value={v.content_hash} onChange={set("content_hash")} maxLength={64} />
+        <input className={field} autoComplete="off" value={v.content_hash} onChange={set("content_hash")} maxLength={64} />
       </label>
       <label className="grid gap-1 text-xs text-muted">Effective date (ISO date)
-        <input className={field} value={v.effective_at} onChange={set("effective_at")} maxLength={40} placeholder="2026-12-01" />
+        <input className={field} autoComplete="off" value={v.effective_at} onChange={set("effective_at")} maxLength={40} placeholder="2026-12-01" />
       </label>
       <div className="sm:col-span-2 grid gap-2">
         {error ? <p id={`${id}-error`} role="alert" className="text-sm">{error}</p> : null}

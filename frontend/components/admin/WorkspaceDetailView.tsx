@@ -77,7 +77,7 @@ function Detail({ d, reload }: { d: AdminWorkspaceDetail; reload: () => void }) 
             </thead>
             <tbody>
               {d.members.map((m) => (
-                <tr key={m.user_id} className="border-t border-default">
+                <tr key={m.user_id} className="border-t border-border">
                   <th scope="row" className="py-1 pr-4 text-left font-medium [overflow-wrap:anywhere]">
                     <Link href={`/admin/users/${m.user_id}`} className="underline underline-offset-2">{m.email ?? `Account ${m.user_id}`}</Link>
                   </th>
@@ -109,7 +109,7 @@ function Detail({ d, reload }: { d: AdminWorkspaceDetail; reload: () => void }) 
           <form onSubmit={add} className="flex flex-wrap items-end gap-3" aria-label="Add member">
             <label className="grid gap-1 text-xs text-muted">
               Existing account id
-              <input className={field} inputMode="numeric" value={newUser} onChange={(e) => setNewUser(e.target.value.replace(/\D/g, ""))} />
+              <input className={field} autoComplete="off" inputMode="numeric" value={newUser} onChange={(e) => setNewUser(e.target.value.replace(/\D/g, ""))} />
             </label>
             <label className="grid gap-1 text-xs text-muted">
               Workspace role

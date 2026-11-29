@@ -47,7 +47,7 @@ export function CoachComposer() {
             key={s}
             type="button"
             onClick={() => setValue(s)}
-            className="min-h-[36px] rounded-full border border-border bg-surface px-3 text-sm text-muted transition-colors hover:text-foreground"
+            className="min-h-[36px] rounded-full border border-border-strong bg-surface px-3 text-sm text-muted transition-colors hover:text-foreground"
           >
             {s}
           </button>

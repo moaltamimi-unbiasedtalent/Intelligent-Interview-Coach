@@ -245,7 +245,7 @@ export function WorkspacesPanel() {
               </div>
               <div className="flex gap-2">
                 <Link href={`/workspaces/${w.id}`}
-                  className="inline-flex min-h-[36px] items-center rounded border border-border px-3 text-sm font-semibold hover:bg-surface-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2"
+                  className="inline-flex min-h-[36px] items-center rounded border border-border-strong px-3 text-sm font-semibold hover:bg-surface-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2"
                   aria-label={`${t("wsMgmt.openAction")}: ${w.name}`}>
                   {t("wsMgmt.openAction")}
                 </Link>

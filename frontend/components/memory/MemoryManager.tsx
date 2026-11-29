@@ -327,7 +327,7 @@ function NextRunPreview() {
         <div className="flex flex-wrap items-end gap-2">
           <div className="grow">
             <label htmlFor="preview-role" className="block text-sm text-muted">{t("memory.targetRoleOptional")}</label>
-            <Input id="preview-role" value={role} maxLength={200}
+            <Input id="preview-role" value={role} maxLength={200} autoComplete="off"
               placeholder={t("memory.rolePlaceholder")}
               onChange={(e) => setRole(e.target.value)} />
           </div>

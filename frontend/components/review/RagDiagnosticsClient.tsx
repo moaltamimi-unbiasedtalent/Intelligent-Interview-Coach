@@ -83,7 +83,7 @@ export function RagDiagnosticsClient() {
           {counts.map((c) => (
             <Card key={c.label}>
               <CardBody>
-                <p className="text-xl font-semibold text-foreground">{c.value}</p>
+                <p className="text-xl font-semibold tabular-nums text-foreground">{c.value}</p>
                 <p className="mt-1 text-xs text-muted">{c.label}</p>
               </CardBody>
             </Card>
@@ -100,7 +100,7 @@ export function RagDiagnosticsClient() {
           {quality.map((q) => (
             <Card key={q.label}>
               <CardBody>
-                <p className="text-xl font-semibold text-foreground">{q.value}</p>
+                <p className="text-xl font-semibold tabular-nums text-foreground">{q.value}</p>
                 <p className="mt-1 text-xs text-muted">{q.label}</p>
               </CardBody>
             </Card>

@@ -51,7 +51,7 @@ function Body() {
                   <thead><tr className="text-xs text-muted">{["Capability", "State", "Source", "Revision", "Last change", "Internal reason", ""].map((c, i) => <th key={i} scope="col" className="py-1 pr-4 font-medium">{c}</th>)}</tr></thead>
                   <tbody>
                     {data.data.items.map((i) => (
-                      <tr key={i.capability} className="border-t border-default">
+                      <tr key={i.capability} className="border-t border-border">
                         <th scope="row" className="py-1 pr-4 text-left font-medium">{NAMES[i.capability] ?? i.capability}</th>
                         <td className="py-1 pr-4"><StatusLabel tone={i.paused ? "warn" : "ok"}>{i.paused ? "Paused" : "Running"}</StatusLabel></td>
                         <td className="py-1 pr-4">{i.source === "override" ? "Durable setting" : i.baseline_paused ? "Deployment baseline (paused)" : "Deployment baseline"}</td>

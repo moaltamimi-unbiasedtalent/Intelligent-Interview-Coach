@@ -33,7 +33,7 @@ export function CoachingStyleField({
             <label
               key={style}
               className={`flex cursor-pointer items-start gap-3 rounded-xl border p-3 transition-colors ${
-                selected ? "border-accent bg-surface-2" : "border-border hover:bg-surface-2"
+                selected ? "border-accent bg-surface-2" : "border-border-strong hover:bg-surface-2"
               }`}
             >
               <input

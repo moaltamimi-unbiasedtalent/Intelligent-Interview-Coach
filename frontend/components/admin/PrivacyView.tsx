@@ -49,7 +49,7 @@ function Body() {
         <form onSubmit={submit} className="flex flex-wrap items-end gap-3" role="search" aria-label="Filter privacy requests">
           <label className="grid gap-1 text-xs text-muted">
             Search by reference, account id or email
-            <input className={field} value={draft.q ?? ""} onChange={set("q")} maxLength={120} />
+            <input className={field} autoComplete="off" value={draft.q ?? ""} onChange={set("q")} maxLength={120} />
           </label>
           <Select name="Status" value={draft.status} options={[["open", "All open"], ...Object.entries(STATUS_LABEL)]} onChange={set("status")} />
           <Select name="Request type" value={draft.request_type} options={Object.entries(TYPE_LABEL)} onChange={set("request_type")} />
@@ -74,7 +74,7 @@ function Body() {
                   </thead>
                   <tbody>
                     {loaded.data.items.map((r) => (
-                      <tr key={r.public_id} className="border-t border-default">
+                      <tr key={r.public_id} className="border-t border-border">
                         <th scope="row" className="py-1 pr-4 text-left font-medium [overflow-wrap:anywhere]">
                           <Link href={`/admin/privacy/${r.public_id}`} className="underline underline-offset-2">{r.public_id}</Link>
                           <span className="block text-xs font-normal text-muted">{r.source === "admin_recorded" ? "Recorded by an operator" : "Submitted by the candidate"}</span>
@@ -151,7 +151,7 @@ function RecordForm({ onDone }: { onDone: () => void }) {
     <Panel title="Record a request received another way">
       <form onSubmit={submit} className="grid gap-3 sm:grid-cols-2" aria-label="Record a privacy request">
         <label className="grid gap-1 text-xs text-muted">Candidate email or account id
-          <input className={field} value={account} onChange={(e) => setAccount(e.target.value)} maxLength={320} aria-invalid={error ? true : undefined} aria-describedby={error ? "privacy-record-error" : undefined} />
+          <input className={field} autoComplete="off" value={account} onChange={(e) => setAccount(e.target.value)} maxLength={320} aria-invalid={error ? true : undefined} aria-describedby={error ? "privacy-record-error" : undefined} />
         </label>
         <label className="grid gap-1 text-xs text-muted">Request type
           <select className={field} value={type} onChange={(e) => setType(e.target.value)}>
@@ -159,7 +159,7 @@ function RecordForm({ onDone }: { onDone: () => void }) {
           </select>
         </label>
         <label className="grid gap-1 text-xs text-muted sm:col-span-2">Short note (what was asked; no private content)
-          <input className={field} value={note} onChange={(e) => setNote(e.target.value)} maxLength={1000} />
+          <input className={field} autoComplete="off" value={note} onChange={(e) => setNote(e.target.value)} maxLength={1000} />
         </label>
         <div className="sm:col-span-2 grid gap-2">
           {error ? <p id="privacy-record-error" role="alert" className="text-sm">{error}</p> : null}

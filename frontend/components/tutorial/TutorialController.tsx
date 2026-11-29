@@ -146,7 +146,7 @@ export function TutorialController() {
         tabIndex={-1}
         role="dialog"
         aria-label={t("tutorial.invitationTitle")}
-        className="fixed bottom-4 right-4 z-40 w-[min(92vw,22rem)] rounded-lg border border-border bg-surface p-4 shadow-soft outline-none"
+        className="fixed bottom-4 right-4 z-overlay w-[min(92vw,22rem)] rounded-lg border border-border bg-surface p-4 shadow-soft outline-none"
       >
         <h2 className="text-base font-semibold">{t("tutorial.invitationTitle")}</h2>
         <p className="mt-1 text-sm text-muted">{t("tutorial.invitationBody")}</p>
@@ -154,14 +154,14 @@ export function TutorialController() {
           <button
             type="button"
             onClick={start}
-            className="min-h-[36px] rounded bg-accent px-3 text-sm font-semibold text-accent-foreground"
+            className="hit-44 min-h-[36px] rounded bg-accent px-3 text-sm font-semibold text-accent-foreground active:scale-[0.98]"
           >
             {t("tutorial.start")}
           </button>
           <button
             type="button"
             onClick={dismiss}
-            className="min-h-[36px] rounded border border-border px-3 text-sm font-semibold"
+            className="hit-44 min-h-[36px] rounded border border-border-strong px-3 text-sm font-semibold active:scale-[0.98]"
           >
             {t("tutorial.later")}
           </button>
@@ -177,7 +177,7 @@ export function TutorialController() {
       tabIndex={-1}
       role="dialog"
       aria-label={t(step.titleKey)}
-      className="fixed inset-x-0 bottom-0 z-40 mx-auto w-full max-w-content p-3 sm:inset-x-auto sm:bottom-4 sm:right-4 sm:w-[min(92vw,24rem)] sm:p-0"
+      className="fixed inset-x-0 bottom-0 z-overlay mx-auto w-full max-w-content p-3 sm:inset-x-auto sm:bottom-4 sm:right-4 sm:w-[min(92vw,24rem)] sm:p-0"
     >
       <div className="rounded-lg border border-border bg-surface p-4 shadow-soft">
         <div className="flex items-start justify-between gap-3">
@@ -204,21 +204,21 @@ export function TutorialController() {
             {t("tutorial.stepOf", { n: index + 1, total })}
           </span>
           <div className="flex gap-2">
-            <button type="button" onClick={dismiss} className="min-h-[36px] rounded px-2 text-sm text-muted">
+            <button type="button" onClick={dismiss} className="hit-44 min-h-[36px] rounded px-2 text-sm text-muted">
               {t("tutorial.skip")}
             </button>
             <button
               type="button"
               onClick={back}
               disabled={index === 0}
-              className="min-h-[36px] rounded border border-border px-3 text-sm font-semibold disabled:opacity-50"
+              className="min-h-[36px] rounded border border-border-strong px-3 text-sm font-semibold disabled:opacity-50"
             >
               {t("tutorial.back")}
             </button>
             <button
               type="button"
               onClick={next}
-              className="min-h-[36px] rounded bg-accent px-3 text-sm font-semibold text-accent-foreground"
+              className="hit-44 min-h-[36px] rounded bg-accent px-3 text-sm font-semibold text-accent-foreground active:scale-[0.98]"
             >
               {index >= total - 1 ? t("tutorial.finish") : t("tutorial.next")}
             </button>

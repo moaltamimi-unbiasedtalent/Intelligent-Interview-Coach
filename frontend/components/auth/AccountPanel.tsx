@@ -90,7 +90,7 @@ export function AccountPanel() {
       <div className="flex flex-wrap items-center gap-3">
         <a
           href="/settings"
-          className="inline-flex min-h-[36px] items-center rounded border border-border px-3 text-sm font-semibold text-foreground hover:bg-surface-2"
+          className="inline-flex min-h-[36px] items-center rounded border border-border-strong px-3 text-sm font-semibold text-foreground hover:bg-surface-2"
         >
           {t("account.memoryAndPreferences")}
         </a>
@@ -113,7 +113,7 @@ export function AccountPanel() {
           <a
             href="/account/data"
             data-testid="data-privacy-link"
-            className="inline-flex min-h-[44px] items-center rounded border border-border px-3 text-sm font-semibold text-foreground hover:bg-surface-2"
+            className="inline-flex min-h-[44px] items-center rounded border border-border-strong px-3 text-sm font-semibold text-foreground hover:bg-surface-2"
           >
             {t("dataPrivacy.title")}
           </a>

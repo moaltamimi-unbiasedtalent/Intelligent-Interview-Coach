@@ -30,7 +30,7 @@ function Body() {
         <form onSubmit={submit} className="flex flex-wrap items-end gap-3" role="search" aria-label="Search workspaces">
           <label className="grid gap-1 text-xs text-muted">
             Name or workspace id
-            <input className={field} value={q} onChange={(e) => setQ(e.target.value)} maxLength={120} />
+            <input className={field} autoComplete="off" value={q} onChange={(e) => setQ(e.target.value)} maxLength={120} />
           </label>
           <label className="grid gap-1 text-xs text-muted">
             Status
@@ -57,7 +57,7 @@ function Body() {
                   </thead>
                   <tbody>
                     {loaded.data.items.map((w) => (
-                      <tr key={w.id} className="border-t border-default">
+                      <tr key={w.id} className="border-t border-border">
                         <th scope="row" className="py-1 pr-4 text-left font-medium">
                           <Link href={`/admin/workspaces/${w.id}`} className="underline underline-offset-2">{w.name}</Link>
                           <span className="block text-xs font-normal text-muted">ID {w.id}</span>

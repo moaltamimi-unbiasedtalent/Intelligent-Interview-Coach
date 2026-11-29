@@ -119,7 +119,7 @@ export function SupportHome() {
                 onChange={(e) => setCategory(e.target.value as SupportCategory | "")}
                 aria-invalid={errors.category ? true : undefined}
                 aria-describedby={describedBy("support-category", errors.category)}
-                className="min-h-[44px] w-full rounded-lg border border-border bg-surface px-3 text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent"
+                className="min-h-[44px] w-full rounded-lg border border-border-strong bg-surface px-3 text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent"
               >
                 <option value="">{t("support.categoryPlaceholder")}</option>
                 {SUPPORT_CATEGORIES.map((c) => (
@@ -132,6 +132,7 @@ export function SupportHome() {
               <label htmlFor="support-subject" className="text-sm font-medium">{t("support.subjectLabel")}</label>
               <Input
                 id="support-subject"
+                autoComplete="off"
                 value={subject}
                 onChange={(e) => setSubject(e.target.value)}
                 aria-invalid={errors.subject ? true : undefined}
@@ -144,6 +145,7 @@ export function SupportHome() {
               <p id="support-message-hint" className="text-xs text-muted">{t("support.messageHint")}</p>
               <Textarea
                 id="support-message"
+                autoComplete="off"
                 value={message}
                 onChange={(e) => setMessage(e.target.value)}
                 aria-invalid={errors.message ? true : undefined}
@@ -154,7 +156,7 @@ export function SupportHome() {
             <div className="grid gap-1">
               <label htmlFor="support-request-id" className="text-sm font-medium">{t("support.requestIdLabel")}</label>
               <p id="support-request-id-hint" className="text-xs text-muted">{t("support.requestIdHint")}</p>
-              <Input id="support-request-id" value={requestId} onChange={(e) => setRequestId(e.target.value)} aria-describedby="support-request-id-hint" maxLength={64} />
+              <Input id="support-request-id" value={requestId} onChange={(e) => setRequestId(e.target.value)} aria-describedby="support-request-id-hint" maxLength={64} spellCheck={false} />
             </div>
             {submitError ? <p role="alert" className="text-sm text-danger">{submitError}</p> : null}
             <div>

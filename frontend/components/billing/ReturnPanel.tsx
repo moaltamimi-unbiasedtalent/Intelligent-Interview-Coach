@@ -38,7 +38,7 @@ export function ReturnPanel() {
       {state === "pending" ? <Alert tone="info" title={t("checkout.pendingTitle")}>{t("checkout.pendingBody")}</Alert> : null}
       {state === "canceled" ? <Alert tone="info" title={t("checkout.canceledTitle")}>{t("checkout.canceledBody")}</Alert> : null}
       {state === "unavailable" ? <Alert tone="warning">{t("checkout.statusUnavailable")}</Alert> : null}
-      <a href="/account" className="inline-flex min-h-[44px] items-center rounded border border-border px-4 text-sm font-semibold hover:bg-surface-2">
+      <a href="/account" className="inline-flex min-h-[44px] items-center rounded border border-border-strong px-4 text-sm font-semibold hover:bg-surface-2">
         {t("checkout.backToAccount")}
       </a>
     </div>

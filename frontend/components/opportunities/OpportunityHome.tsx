@@ -20,6 +20,7 @@ import { useI18n } from "@/components/i18n/I18nProvider";
 import { PageHeader } from "@/components/layout/PageHeader";
 import { Button } from "@/components/ui/Button";
 import { Card, CardBody } from "@/components/ui/Card";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { EmptyState, ErrorState, LoadingState } from "@/components/ui/States";
 import { OpportunityStatusBadge } from "@/components/opportunities/OpportunityStatusBadge";
 import { JourneyRail } from "@/components/layout/JourneyRail";
@@ -33,6 +34,10 @@ export function OpportunityHome({ opportunityId }: { opportunityId: number }) {
   const [o, setO] = useState<OpportunityOverview | null>(null);
   const [error, setError] = useState<"notfound" | "load" | null>(null);
   const [busy, setBusy] = useState(false);
+  // Destructive actions use the design-system dialog (focus starts on Cancel, Escape cancels,
+  // both buttons lock while the write runs) instead of the browser's unthemed confirm().
+  const [confirming, setConfirming] = useState<"archive" | "delete" | null>(null);
+  const [destructiveError, setDestructiveError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     setError(null);
@@ -54,27 +59,43 @@ export function OpportunityHome({ opportunityId }: { opportunityId: number }) {
       await load();
     } finally {
       setBusy(false);
+      setConfirming(null);
     }
   }, [opportunityId, load]);
 
   const archive = useCallback(async () => {
-    if (!window.confirm(t("opportunity.archiveConfirm"))) return;
+    setDestructiveError(null);
+    setConfirming("archive");
+  }, []);
+
+  const doArchive = useCallback(async () => {
     setBusy(true);
+    setDestructiveError(null);
     try {
       await api.opportunities.archive(opportunityId);
       await load();
+      setConfirming(null);
+    } catch {
+      setDestructiveError(t("states.genericError"));
     } finally {
       setBusy(false);
     }
   }, [opportunityId, load, t]);
 
   const remove = useCallback(async () => {
-    if (!window.confirm(t("opportunity.deleteConfirm"))) return;
+    setDestructiveError(null);
+    setConfirming("delete");
+  }, []);
+
+  const doRemove = useCallback(async () => {
     setBusy(true);
+    setDestructiveError(null);
     try {
       await api.opportunities.remove(opportunityId);
       router.push("/opportunities");
     } catch {
+      setDestructiveError(t("states.genericError"));
+    } finally {
       setBusy(false);
     }
   }, [opportunityId, router, t]);
@@ -186,6 +207,19 @@ export function OpportunityHome({ opportunityId }: { opportunityId: number }) {
         )}
         <Button variant="ghost" onClick={remove} disabled={busy}>{t("opportunity.delete")}</Button>
       </div>
+
+      <ConfirmDialog
+        open={confirming !== null}
+        title={confirming === "archive" ? t("opportunity.archive") : t("opportunity.delete")}
+        confirmLabel={confirming === "archive" ? t("opportunity.archive") : t("opportunity.delete")}
+        busy={busy}
+        error={destructiveError}
+        onCancel={() => setConfirming(null)}
+        onConfirm={() => { if (confirming === "archive") void doArchive(); else if (confirming === "delete") void doRemove(); }}
+        testId="opportunity-confirm"
+      >
+        <p>{confirming === "archive" ? t("opportunity.archiveConfirm") : t("opportunity.deleteConfirm")}</p>
+      </ConfirmDialog>
     </section>
   );
 }

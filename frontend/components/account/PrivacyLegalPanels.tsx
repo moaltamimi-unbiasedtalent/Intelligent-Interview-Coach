@@ -25,7 +25,7 @@ const RESULT_KEY: Record<string, string> = {
   export_provided: "prResultExport", deletion_performed: "prResultDeletion", correction_made: "prResultCorrection",
   information_provided: "prResultInformation", no_action_required: "prResultNoAction", unable_to_verify: "prResultUnverified",
 };
-const field = "min-h-[44px] w-full rounded border border-border bg-surface px-2 text-sm text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent";
+const field = "min-h-[44px] w-full rounded border border-border-strong bg-surface px-2 text-sm text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent";
 
 export function PrivacyRequestsPanel() {
   const { t, formatDate } = useI18n();
@@ -64,7 +64,7 @@ export function PrivacyRequestsPanel() {
         </label>
         <label className="grid gap-1 text-sm text-foreground">
           {t("dataPrivacy.prNoteLabel")}
-          <textarea className={`${field} min-h-[96px] py-2`} value={note} onChange={(e) => setNote(e.target.value)} maxLength={1000}
+          <textarea className={`${field} min-h-[96px] py-2`} autoComplete="off" value={note} onChange={(e) => setNote(e.target.value)} maxLength={1000}
             aria-describedby="pr-hint" />
           <span id="pr-hint" className="text-xs text-muted">{t("dataPrivacy.prNoteHint")}</span>
         </label>

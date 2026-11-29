@@ -48,7 +48,7 @@ export function CapabilityReadiness() {
           <thead role="rowgroup" className="max-md:sr-only"><tr role="row" className="text-xs text-muted">{["Capability", "Status", "Evidence and limits", "Managed by"].map((c) => <th key={c} role="columnheader" scope="col" className="py-1 pr-4 font-medium">{c}</th>)}</tr></thead>
           <tbody role="rowgroup" className="max-md:grid max-md:gap-3">
             {capabilities.map((c) => (
-              <tr key={c.id} role="row" className="border-t border-default align-top max-md:block max-md:rounded-lg max-md:border max-md:border-border max-md:px-3 max-md:py-2">
+              <tr key={c.id} role="row" className="border-t border-border align-top max-md:block max-md:rounded-lg max-md:border max-md:border-border max-md:px-3 max-md:py-2">
                 <th role="rowheader" scope="row" className="py-1 pr-4 text-left font-medium max-md:block max-md:pr-0">
                   {c.admin_path ? <Link href={c.admin_path} className="underline underline-offset-2">{c.label}</Link> : c.label}
                 </th>

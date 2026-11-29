@@ -82,7 +82,7 @@ function Body() {
                 <thead><tr className="text-xs text-muted">{["Profile", "Catalogue entry", "Source"].map((c) => <th key={c} scope="col" className="py-1 pr-4 font-medium">{c}</th>)}</tr></thead>
                 <tbody>
                   {Object.entries(overview.data.runtime.profiles).map(([p, r]) => (
-                    <tr key={p} className="border-t border-default">
+                    <tr key={p} className="border-t border-border">
                       <th scope="row" className="py-1 pr-4 text-left font-medium capitalize">{p}</th>
                       <td className="py-1 pr-4">{r.catalogue_id ?? "Environment-specified model"}</td>
                       <td className="py-1 pr-4">{SOURCE_LABEL[r.source] ?? r.source}</td>
@@ -102,7 +102,7 @@ function Body() {
             <p className="text-sm">This server is <strong>{envs.data.this_environment}</strong>. It activates and rolls back only its own environment; the target cannot be chosen from the browser.</p>
             <div className="grid gap-3 sm:grid-cols-3">
               {envs.data.items.map((env) => (
-                <div key={env.environment} className="rounded border border-default p-3">
+                <div key={env.environment} className="rounded border border-border p-3">
                   <h3 className="text-sm font-semibold capitalize">{env.environment}</h3>
                   <p className="text-sm">{env.version ? <>Active: <Link href={`/admin/ai/${env.version.public_id}`}>{env.version.name} (version {env.version.version})</Link></> : "Code defaults (no configuration active)"}</p>
                   {env.active ? <p className="text-xs text-muted">Since {env.active.activated_at ?? ""} · {KIND_LABEL[env.active.kind] ?? env.active.kind}</p> : null}
@@ -130,7 +130,7 @@ function Body() {
                   <thead><tr className="text-xs text-muted">{["Version", "Name", "State", "Hash", "Active in", "Author"].map((c) => <th key={c} scope="col" className="py-1 pr-4 font-medium">{c}</th>)}</tr></thead>
                   <tbody>
                     {configs.data.items.map((v) => (
-                      <tr key={v.public_id} className="border-t border-default">
+                      <tr key={v.public_id} className="border-t border-border">
                         <th scope="row" className="py-1 pr-4 text-left font-medium">Version {v.version}</th>
                         <td className="py-1 pr-4"><Link href={`/admin/ai/${v.public_id}`}>{v.name}</Link></td>
                         <td className="py-1 pr-4"><StatusLabel tone={v.state === "approved" ? "ok" : v.state === "evaluation_failed" || v.state === "rejected" ? "warn" : "neutral"}>{STATE_LABEL[v.state] ?? v.state}</StatusLabel></td>
@@ -151,10 +151,10 @@ function Body() {
         <Panel title="New draft configuration">
           <form onSubmit={create} className="grid gap-2 sm:max-w-xl">
             <label className="grid gap-1 text-sm">Name
-              <input className={field} value={name} maxLength={80} required onChange={(e) => setName(e.target.value)} />
+              <input className={field} autoComplete="off" value={name} maxLength={80} required onChange={(e) => setName(e.target.value)} />
             </label>
             <label className="grid gap-1 text-sm">Notes (optional)
-              <input className={field} value={notes} maxLength={300} onChange={(e) => setNotes(e.target.value)} />
+              <input className={field} autoComplete="off" value={notes} maxLength={300} onChange={(e) => setNotes(e.target.value)} />
             </label>
             <label className="grid gap-1 text-sm">Start from
               <select className={field} value={base} onChange={(e) => setBase(e.target.value)}>
@@ -178,7 +178,7 @@ function Body() {
                   <thead><tr className="text-xs text-muted">{["Configuration", "Hash", "Requested by", "Status", "Decided by"].map((c) => <th key={c} scope="col" className="py-1 pr-4 font-medium">{c}</th>)}</tr></thead>
                   <tbody>
                     {approvals.data.items.map((a) => (
-                      <tr key={a.public_id} className="border-t border-default">
+                      <tr key={a.public_id} className="border-t border-border">
                         <th scope="row" className="py-1 pr-4 text-left font-medium">{a.version_ref ? <Link href={`/admin/ai/${a.version_ref}`}>Open configuration</Link> : "Unknown"}</th>
                         <td className="py-1 pr-4 font-mono text-xs">{shortHash(a.content_hash)}</td>
                         <td className="py-1 pr-4">{a.requested_by_email ?? ""}</td>
@@ -204,7 +204,7 @@ function Body() {
                   <thead><tr className="text-xs text-muted">{["When", "Environment", "Event", "Version", "By", "Reason"].map((c) => <th key={c} scope="col" className="py-1 pr-4 font-medium">{c}</th>)}</tr></thead>
                   <tbody>
                     {history.data.items.map((h) => (
-                      <tr key={h.public_id} className="border-t border-default">
+                      <tr key={h.public_id} className="border-t border-border">
                         <th scope="row" className="py-1 pr-4 text-left font-normal">{h.activated_at ?? ""}</th>
                         <td className="py-1 pr-4 capitalize">{h.environment}</td>
                         <td className="py-1 pr-4">{KIND_LABEL[h.kind] ?? h.kind}{h.open ? " (current)" : ""}</td>
@@ -231,7 +231,7 @@ function Body() {
                 <thead><tr className="text-xs text-muted">{["Entry", "Provider model (read-only)", "Tier", "May serve", "Tools", "Structured output", "Relative cost"].map((c) => <th key={c} scope="col" className="py-1 pr-4 font-medium">{c}</th>)}</tr></thead>
                 <tbody>
                   {catalogue.data.items.map((e) => (
-                    <tr key={e.id} className="border-t border-default">
+                    <tr key={e.id} className="border-t border-border">
                       <th scope="row" className="py-1 pr-4 text-left font-medium">{e.display_name}</th>
                       <td className="py-1 pr-4 font-mono text-xs">{e.provider_slug}</td>
                       <td className="py-1 pr-4 capitalize">{e.tier}</td>
@@ -258,7 +258,7 @@ function Body() {
                 <thead><tr className="text-xs text-muted">{["Operation", "Capability", "Minimum tier", "Fallback floor", "Configurable"].map((c) => <th key={c} scope="col" className="py-1 pr-4 font-medium">{c}</th>)}</tr></thead>
                 <tbody>
                   {codeDefined.data.operations.map((o) => (
-                    <tr key={o.operation} className="border-t border-default">
+                    <tr key={o.operation} className="border-t border-border">
                       <th scope="row" className="py-1 pr-4 text-left font-medium">{label(o.operation)}</th>
                       <td className="py-1 pr-4">{label(o.capability)}</td>
                       <td className="py-1 pr-4 capitalize">{o.deterministic || o.realtime ? "Not applicable" : o.min_capability}</td>

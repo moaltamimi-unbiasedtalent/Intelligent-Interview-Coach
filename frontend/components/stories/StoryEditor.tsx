@@ -115,7 +115,7 @@ export function StoryEditor({
           <label htmlFor={`${uid}-opp`} className="text-sm font-medium">{t("storyBank.fieldOpportunity")}</label>
           <select
             id={`${uid}-opp`} value={opportunityId} disabled={busy} onChange={(e) => setOpportunityId(e.target.value)}
-            className="min-h-[44px] rounded border border-border bg-surface px-2 text-sm"
+            className="min-h-[44px] rounded border border-border-strong bg-surface px-2 text-sm"
           >
             <option value="">{t("storyBank.noOpportunity")}</option>
             {opportunities.map((o) => <option key={o.id} value={o.id}>{o.title}</option>)}

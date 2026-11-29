@@ -27,16 +27,16 @@ export function PricingContent() {
   const t = useT();
   return (
     <div className="mx-auto max-w-content px-4 py-12 md:py-16">
-      <header className="relative overflow-hidden rounded-[2rem] bg-[#e9e2f0] px-6 py-14 text-center text-[#173f42] shadow-soft md:px-12 md:py-20">
-        <span aria-hidden="true" className="absolute -right-16 -top-20 h-56 w-56 rounded-full bg-[#f4cdb9]" />
-        <span aria-hidden="true" className="absolute -bottom-24 -left-20 h-64 w-64 rounded-full border-[3rem] border-[#d4e5df]" />
+      <header className="relative overflow-hidden rounded-[2rem] bg-brand-lavender px-6 py-14 text-center text-brand-ink shadow-soft md:px-12 md:py-20">
+        <span aria-hidden="true" className="absolute -right-16 -top-20 h-56 w-56 rounded-full bg-brand-peach" />
+        <span aria-hidden="true" className="absolute -bottom-24 -left-20 h-64 w-64 rounded-full border-[3rem] border-brand-mint-soft" />
         <div className="relative">
-        <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[#6f5687]">Ask4Mo</p>
+        <p className="text-xs font-semibold uppercase tracking-[0.18em] text-brand-plum">Ask4Mo</p>
         <h1 className="mx-auto mt-3 max-w-4xl text-4xl font-bold tracking-tight md:text-6xl">{t("marketing.pricingTitle")}</h1>
-        <p className="mx-auto mt-4 max-w-2xl text-[#43595a]">{t("marketing.pricingSubtitle")}</p>
+        <p className="mx-auto mt-4 max-w-2xl text-brand-ink-muted">{t("marketing.pricingSubtitle")}</p>
         <div className="mx-auto mt-7 flex max-w-2xl flex-wrap justify-center gap-2 text-xs font-semibold">
           {["marketing.trustStripPrivate", "marketing.trustStripSources", "marketing.trustStripControl"].map((key) => (
-            <span key={key} className="rounded-full border border-[#173f42]/15 bg-white/65 px-3 py-1.5">{t(key)}</span>
+            <span key={key} className="rounded-full border border-border bg-surface-2 px-3 py-1.5">{t(key)}</span>
           ))}
         </div>
         </div>
@@ -52,14 +52,14 @@ export function PricingContent() {
         {PRICING_PLANS.map((plan) => (
           <div
             key={plan.id}
-            className={`relative flex h-full flex-col overflow-hidden rounded-[2rem] border ${plan.featured ? "border-[#183f42] bg-[#183f42] text-white shadow-soft" : "border-border bg-surface"}`}
+            className={`relative flex h-full flex-col overflow-hidden rounded-[2rem] border ${plan.featured ? "border-brand-deep bg-brand-deep text-white shadow-soft" : "border-border bg-surface"}`}
             data-testid={`plan-${plan.id}`}
           >
-            {plan.featured ? <div className="absolute inset-x-0 top-0 h-1.5 bg-gradient-to-r from-[#f4cdb9] via-[#a9d7cd] to-[#bca6cb]" /> : null}
+            {plan.featured ? <div className="absolute inset-x-0 top-0 h-1.5 bg-gradient-to-r from-brand-peach via-brand-mint-line to-brand-lavender-strong" /> : null}
             <div className="px-7 pb-6 pt-8 md:px-9 md:pt-10">
               <div className="flex items-center justify-between gap-3">
                 <h2 className="text-xl font-semibold">{t(plan.nameKey)}</h2>
-                <span className={plan.featured ? "grid h-12 w-12 place-items-center rounded-full bg-white/10 text-[#f4cdb9]" : "grid h-12 w-12 place-items-center rounded-full bg-accent/10 text-accent"}>
+                <span className={plan.featured ? "grid h-12 w-12 place-items-center rounded-full bg-white/10 text-brand-peach-on-deep" : "grid h-12 w-12 place-items-center rounded-full bg-accent/10 text-accent"}>
                   <MarketingIcon name={plan.featured ? "target" : "check"} className="h-5 w-5" />
                 </span>
               </div>
@@ -72,19 +72,19 @@ export function PricingContent() {
                 // Premium (W12.4D-P3, 04D): not available, no price and no purchase path. The ONE beta statement says so in the same words everywhere.
                 <div className="mt-3" data-testid="premium-status">
                   <p className="text-3xl font-bold tracking-tight md:text-4xl">{t("planUx.pricing_notAvailable")}</p>
-                  <BetaPricingStatement className={plan.featured ? "mt-2 text-xs text-white/70" : "mt-2 text-xs text-muted"} testId="premium-beta-statement" />
+                  <BetaPricingStatement className={plan.featured ? "mt-2 text-xs text-white/90" : "mt-2 text-xs text-muted"} testId="premium-beta-statement" />
                 </div>
               )}
-              {plan.featured ? <span className="mt-4 inline-flex rounded-full bg-[#f4cdb9] px-3 py-1 text-xs font-semibold text-[#173f42]">{t("pricingV4.colPremium")}</span> : null}
-              <p className={plan.featured ? "mt-4 text-sm leading-relaxed text-white/70" : "mt-4 text-sm leading-relaxed text-muted"}>{t(plan.includesKey)}</p>
+              {plan.featured ? <span className="mt-4 inline-flex rounded-full bg-brand-peach px-3 py-1 text-xs font-semibold text-brand-ink">{t("pricingV4.colPremium")}</span> : null}
+              <p className={plan.featured ? "mt-4 text-sm leading-relaxed text-white/90" : "mt-4 text-sm leading-relaxed text-muted"}>{t(plan.includesKey)}</p>
             </div>
 
             <div className="flex flex-1 flex-col px-7 pb-7 md:px-9 md:pb-9">
-              <p className={plan.featured ? "border-t border-white/15 pt-5 text-xs font-semibold uppercase tracking-[0.14em] text-[#a9d7cd]" : "border-t border-border pt-5 text-xs font-semibold uppercase tracking-[0.14em] text-accent"}>{t("pricingV4.considerLabel")}</p>
+              <p className={plan.featured ? "border-t border-white/15 pt-5 text-xs font-semibold uppercase tracking-[0.14em] text-brand-mint-line" : "border-t border-border pt-5 text-xs font-semibold uppercase tracking-[0.14em] text-accent"}>{t("pricingV4.considerLabel")}</p>
               <ul className="mt-4 space-y-3 text-sm">
                 {PACKAGE_FEATURES[plan.id].map((key) => (
                   <li key={key} className="flex items-start gap-2.5">
-                    <MarketingIcon name="check" className={plan.featured ? "mt-0.5 h-4 w-4 shrink-0 text-[#a9d7cd]" : "mt-0.5 h-4 w-4 shrink-0 text-accent"} />
+                    <MarketingIcon name="check" className={plan.featured ? "mt-0.5 h-4 w-4 shrink-0 text-brand-mint-line" : "mt-0.5 h-4 w-4 shrink-0 text-accent"} />
                     <span>{t(key)}</span>
                   </li>
                 ))}
@@ -101,7 +101,7 @@ export function PricingContent() {
                 <p className="w-full rounded-lg border border-white/25 px-4 py-2.5 text-center text-sm font-semibold" data-testid={`plan-status-${plan.id}`}>{t(plan.ctaKey)}</p>
               )}
               {plan.noteKey ? (
-                <p className={plan.featured ? "mt-3 text-xs text-white/55" : "mt-3 text-xs text-muted"} data-testid={`plan-note-${plan.id}`}>
+                <p className={plan.featured ? "mt-3 text-xs text-white/75" : "mt-3 text-xs text-muted"} data-testid={`plan-note-${plan.id}`}>
                   {t(plan.noteKey)}
                 </p>
               ) : null}
@@ -129,8 +129,8 @@ export function PricingContent() {
         </div>
         <ol className="mt-8 grid gap-4 md:grid-cols-3">
           {[1, 2, 3].map((n, index) => (
-            <li key={n} className={index === 1 ? "rounded-[1.5rem] bg-[#e9e2f0] p-6 text-sm leading-relaxed text-[#43595a]" : "rounded-[1.5rem] border border-border bg-surface p-6 text-sm leading-relaxed text-muted shadow-sm"}>
-              <span className="mb-6 grid h-10 w-10 place-items-center rounded-full bg-[#183f42] font-bold text-white">{n}</span>
+            <li key={n} className={index === 1 ? "rounded-[1.5rem] bg-brand-lavender p-6 text-sm leading-relaxed text-brand-ink-muted" : "rounded-[1.5rem] border border-border bg-surface p-6 text-sm leading-relaxed text-muted shadow-sm"}>
+              <span className="mb-6 grid h-10 w-10 place-items-center rounded-full bg-brand-deep font-bold text-white">{n}</span>
               {t(`pricingV4.point${n}`)}
             </li>
           ))}
@@ -169,7 +169,7 @@ export function PricingContent() {
       <section className="mx-auto mt-14 max-w-content" aria-labelledby="benchmark-title" data-testid="price-benchmark">
         <h2 id="benchmark-title" className="text-xl font-bold">{t("pricingV4.benchmarkTitle")}</h2>
         <p className="mt-1 text-xs font-semibold uppercase tracking-wide text-muted"><time dateTime={PRICE_BENCHMARK_REVIEWED}>{t("pricingV4.benchmarkDate")}</time></p>
-        <p className="mt-3 max-w-3xl text-sm text-muted">{t("pricingV4.benchmarkLead")}</p>
+        <p className="mt-3 max-w-reading text-sm text-muted">{t("pricingV4.benchmarkLead")}</p>
         <p className="mt-2 text-xs text-muted">{t("pricingV4.benchmarkNoConvert")}</p>
         <details className="mt-4 rounded-lg border border-border bg-surface">
           <summary className="cursor-pointer px-4 py-3 text-sm font-semibold">{t("pricingV4.benchmarkSourcesTitle")}</summary>

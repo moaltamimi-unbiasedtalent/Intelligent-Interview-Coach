@@ -78,7 +78,7 @@ export function LanguageMenu({ className }: { className?: string }) {
         aria-controls={menuId}
         aria-label={label}
         onClick={() => setOpen((v) => !v)}
-        className="flex min-h-[36px] items-center gap-1 rounded-[8px] border border-border px-2.5 py-1.5 text-sm font-medium text-foreground hover:bg-surface-2"
+        className="hit-44 flex min-h-[36px] items-center gap-1 rounded-[8px] border border-border-strong px-2.5 py-1.5 text-sm font-medium text-foreground hover:bg-surface-2 active:scale-[0.98]"
         data-testid="language-menu-button"
       >
         {/* Non-emoji globe glyph (decorative); the visible current locale + aria-label name it. */}
@@ -86,7 +86,7 @@ export function LanguageMenu({ className }: { className?: string }) {
           <circle cx="12" cy="12" r="9" />
           <path d="M3 12h18M12 3c2.5 2.7 2.5 15.3 0 18M12 3c-2.5 2.7-2.5 15.3 0 18" />
         </svg>
-        <span className="uppercase">{locale}</span>
+        <span className="hidden uppercase sm:inline">{locale}</span>
       </button>
 
       {open ? (
@@ -95,7 +95,7 @@ export function LanguageMenu({ className }: { className?: string }) {
           role="menu"
           aria-label={label}
           onKeyDown={onMenuKeyDown}
-          className="absolute right-0 z-40 mt-1 w-44 overflow-hidden rounded-[10px] border border-border bg-surface shadow-soft"
+          className="absolute right-0 z-overlay mt-1 w-44 overflow-hidden rounded-[10px] border border-border bg-surface shadow-soft"
         >
           {noneAvailable ? (
             <p role="note" data-testid="language-none-available" className="px-3.5 py-3 text-sm text-muted">
@@ -110,7 +110,7 @@ export function LanguageMenu({ className }: { className?: string }) {
               aria-checked={l.code === locale}
               onClick={() => choose(l.code)}
               className={cn(
-                "flex w-full min-h-[40px] items-center justify-between px-3.5 py-2 text-left text-sm transition-colors hover:bg-surface-2 focus:bg-surface-2 focus:outline-none",
+                "flex w-full min-h-[40px] items-center justify-between px-3.5 py-2 text-left text-sm transition-colors hover:bg-surface-2 focus:bg-surface-2",
                 l.code === locale ? "font-semibold text-foreground" : "text-foreground",
               )}
             >

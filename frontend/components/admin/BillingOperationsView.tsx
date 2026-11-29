@@ -97,7 +97,7 @@ function List({ page, cols, caption }: { page: BillingOpsPage; cols: [string, st
         <thead><tr className="text-xs text-muted">{cols.map(([, h]) => <th key={h} scope="col" className="py-1 pr-4 font-medium">{h}</th>)}</tr></thead>
         <tbody>
           {page.items.map((r, i) => (
-            <tr key={i} className="border-t border-default">
+            <tr key={i} className="border-t border-border">
               {cols.map(([k], ci) => {
                 const v = r[k];
                 const text = typeof v === "boolean" ? (v ? "Yes" : "No") : k.endsWith("_at") || k.endsWith("_end") ? when(v) : label(v);
@@ -172,7 +172,7 @@ function Events() {
                 <thead><tr className="text-xs text-muted">{["Event", "Received", "Status", "Attempts", "Failure", ""].map((h, i) => <th key={i} scope="col" className="py-1 pr-3 font-medium">{h}</th>)}</tr></thead>
                 <tbody>
                   {r.data.items.map((e) => (
-                    <tr key={String(e.reference)} className="border-t border-default align-top">
+                    <tr key={String(e.reference)} className="border-t border-border align-top">
                       <th scope="row" className="py-1 pr-3 text-left font-medium">
                         <span className="block [overflow-wrap:anywhere]">{String(e.provider_event)}</span>
                         <span className="block text-xs font-normal text-muted [overflow-wrap:anywhere]">{label(e.event_type)} · {String(e.environment)}</span>
@@ -297,7 +297,7 @@ function Readiness() {
             <caption className="sr-only">Billing readiness</caption>
             <tbody>
               {ROWS.map(([k, text]) => (
-                <tr key={k} className="border-t border-default">
+                <tr key={k} className="border-t border-border">
                   <th scope="row" className="py-1 pr-4 text-left font-medium">{text}</th>
                   <td className="py-1"><StatusLabel tone={YES.has(String(r.data.readiness[k])) ? "ok" : "warn"}>{label(r.data.readiness[k])}</StatusLabel></td>
                 </tr>
