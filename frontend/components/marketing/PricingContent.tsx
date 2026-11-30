@@ -45,7 +45,7 @@ export function PricingContent() {
       <section className="mt-12" data-testid="pricing-plans" aria-labelledby="package-preview-title">
         <div className="mx-auto max-w-3xl text-center">
           <p id="package-preview-title" className="inline-flex rounded-full border border-accent/25 bg-accent/5 px-3 py-1.5 text-xs font-semibold uppercase tracking-[0.14em] text-accent">{t("pricingV4.considerLabel")}</p>
-          <p className="mx-auto mt-4 max-w-2xl text-sm leading-relaxed text-muted">{t("pricingV4.considerLead")}</p>
+          <p className="mx-auto mt-4 max-w-reading text-sm leading-relaxed text-muted">{t("pricingV4.considerLead")}</p>
         </div>
 
         <div className="mx-auto mt-6 grid max-w-5xl items-stretch gap-6 md:grid-cols-2">
@@ -112,10 +112,10 @@ export function PricingContent() {
         </div>
       </section>
 
-      <p className="mx-auto mt-8 max-w-2xl text-center text-sm text-foreground">
+      <p className="mx-auto mt-8 max-w-reading text-center text-sm text-foreground">
         {t("marketing.pricingAlwaysFree")}
       </p>
-      <BetaPricingStatement className="mx-auto mt-2 max-w-2xl text-center text-sm text-muted" testId="pricing-billing-note" />
+      <BetaPricingStatement className="mx-auto mt-2 max-w-reading text-center text-sm text-muted" testId="pricing-billing-note" />
 
       <section className="mx-auto mt-10 max-w-3xl" aria-label={t("planUx.title")}>
         <PlanOverview />
