@@ -11,9 +11,62 @@ import { ButtonLink } from "@/components/ui/Button";
 import { EmptyState, EmptyStateIllustration, ErrorState, LoadingState } from "@/components/ui/States";
 import { HistoryAccessNotice } from "@/components/plan/HistoryAccessNotice";
 import type { HistoryAccess } from "@/lib/api/types";
+import { useAuthOptional } from "@/components/auth/AuthProvider";
+import { ResumablePractice } from "./ResumablePractice";
 
 /** User-scoped interview history from /history/interviews. In-place recoverable (P10B-W9.2). */
 export function HistoryClient() {
+  const auth = useAuthOptional();
+  const { t } = useI18n();
+  // Remount both read resources on an identity change. Old-account content must
+  // disappear during render, before effect cleanup or the next read completes.
+  if (auth?.status === "unknown") {
+    return <IdentityRecovery refresh={auth.refresh} />;
+  }
+  if (auth?.status !== "authenticated" || !auth.account) {
+    return <LoadingState label={t("states.checkingSession")} />;
+  }
+  return <HistoryForOwner key={auth.account.user_id} />;
+}
+
+function IdentityRecovery({ refresh }: { refresh: () => Promise<void> }) {
+  const { t } = useI18n();
+  const [retrying, setRetrying] = useState(false);
+  const pending = useRef(false);
+  const mounted = useRef(false);
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
+
+  const retry = () => {
+    if (pending.current) return;
+    pending.current = true;
+    setRetrying(true);
+    void (async () => {
+      try {
+        // AuthProvider owns the result: refresh resolves even when it leaves
+        // identity unknown. Only an explicit click retries this read.
+        await refresh();
+      } catch {
+        // Unexpected rejection remains the same safe, recoverable state.
+      } finally {
+        pending.current = false;
+        if (mounted.current) setRetrying(false);
+      }
+    })();
+  };
+
+  return (
+    <section>
+      <PageHeader eyebrow={t("history.eyebrow")} title={t("history.title")} description={t("history.description")} />
+      <ErrorState message={t("states.genericError")} retrying={retrying} onRetry={retry} />
+    </section>
+  );
+}
+
+function HistoryForOwner() {
   const { t, formatDate } = useI18n();
   const [rows, setRows] = useState<Array<Record<string, unknown>> | null>(null);
   const [access, setAccess] = useState<HistoryAccess | undefined>(undefined);
@@ -59,6 +112,7 @@ export function HistoryClient() {
       <p className="-mt-2 mb-4 text-sm">
         <a href="/help#history" className="font-medium text-accent underline">{t("history.whatAppears")}</a>
       </p>
+      <ResumablePractice />
       {status === "loading" ? <LoadingState label={t("history.loading")} /> : null}
       {status === "error" && error ? (
         <ErrorState

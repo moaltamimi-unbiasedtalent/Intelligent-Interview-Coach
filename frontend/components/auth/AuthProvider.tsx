@@ -36,28 +36,51 @@ interface AuthContextValue {
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 
+type AuthIdentity = { userId: number | null };
+type PreferenceUpdate = { identity: AuthIdentity; value: ResponseDetail; pending: boolean };
+
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [account, setAccount] = useState<AccountResponse | null>(null);
   const [status, setStatus] = useState<AuthStatus>("loading");
 
-  // Bumped by every account the server returns from a WRITE. A read (/auth/me) that was issued before such a write and resolves after it is stale and is dropped,
-  // so a slow identity response can never roll back progress the candidate has already saved (04D: onboarding resumed at an older step).
-  const writeEpoch = useRef(0);
+  // Order all identity operations, not just writes. A result may update context
+  // only while its generation is current, including failures and effect cleanup.
+  const generation = useRef(0);
+  // A new identity object invalidates writes even across a same-user re-adoption
+  // or logout/sign-in cycle. Same-owner reads do not invalidate preference saves.
+  const identity = useRef<AuthIdentity>({ userId: null });
+  const preference = useRef<PreferenceUpdate | null>(null);
 
   const applyAccount = useCallback((next: AccountResponse) => {
-    writeEpoch.current += 1;
+    generation.current += 1;
+    identity.current = { userId: next.user_id };
+    preference.current = null;
     setAccount(next);
     setStatus("authenticated");
   }, []);
 
   const refresh = useCallback(async () => {
-    const epoch = writeEpoch.current;
+    const operation = ++generation.current;
+    // Capture pendingness now: a read overlapping a save must preserve its
+    // acknowledgement in either completion order. A later read reconciles freely.
+    const overlapsPreference = preference.current?.pending === true;
     try {
       const me = await api.auth.me();
-      if (epoch !== writeEpoch.current) return;
-      setAccount(me);
+      if (operation !== generation.current) return;
+      if (identity.current.userId !== me.user_id) {
+        identity.current = { userId: me.user_id };
+        preference.current = null;
+      }
+      const saved = preference.current;
+      setAccount(overlapsPreference && saved?.identity === identity.current
+        ? { ...me, response_detail: saved.value }
+        : me);
+      if (!overlapsPreference) preference.current = null;
       setStatus("authenticated");
     } catch (err) {
+      if (operation !== generation.current) return;
+      identity.current = { userId: null };
+      preference.current = null;
       setAccount(null);
       if (err instanceof ApiError && err.status === 401) {
         // Definitive: not signed in → the guard may redirect to sign in.
@@ -71,28 +94,52 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const setResponseDetail = useCallback(async (value: ResponseDetail) => {
+    if (identity.current.userId === null) return;
+    generation.current += 1;
+    const operation: PreferenceUpdate = { identity: identity.current, value, pending: true };
+    preference.current = operation;
     // Optimistic local update, then persist server-side; refresh reconciles on error.
     setAccount((prev) => (prev ? { ...prev, response_detail: value } : prev));
     try {
       const updated = await api.auth.updatePreferences({ response_detail: value });
-      applyAccount(updated);
+      if (preference.current !== operation || identity.current !== operation.identity) return;
+      if (updated.user_id !== operation.identity.userId) throw new Error("Preference owner mismatch.");
+      operation.pending = false;
+      operation.value = updated.response_detail;
+      // A preference acknowledgement owns this field only, not newer account
+      // metadata obtained by a same-owner refresh. It never establishes identity.
+      setAccount((prev) => prev && prev.user_id === operation.identity.userId
+        ? { ...prev, response_detail: updated.response_detail }
+        : prev);
     } catch {
+      if (preference.current !== operation || identity.current !== operation.identity) return;
+      preference.current = null;
       await refresh();
     }
-  }, [refresh, applyAccount]);
+  }, [refresh]);
 
   const signOut = useCallback(async () => {
+    // Invalidate reads immediately, before the logout request can settle. Clear
+    // locally now; its completion must not erase a subsequently adopted identity.
+    generation.current += 1;
+    identity.current = { userId: null };
+    preference.current = null;
+    setAccount(null);
+    setStatus("unauthenticated");
     try {
       await api.auth.logout();
     } catch {
       // Ignore — a failed logout still clears local state; the cookie is server-managed.
     }
-    setAccount(null);
-    setStatus("unauthenticated");
   }, []);
 
   useEffect(() => {
     void refresh();
+    return () => {
+      generation.current += 1;
+      identity.current = { userId: null };
+      preference.current = null;
+    };
   }, [refresh]);
 
   const value = useMemo<AuthContextValue>(
