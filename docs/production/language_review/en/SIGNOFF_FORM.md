@@ -5,7 +5,7 @@
 
 **This form is BLANK and must stay blank in the repository.** Only the named human fills it, and only the owner records the result. One form per gate; the same person may sign both only if qualified for both (a native reviewer is not automatically a legal qualifier).
 
-Pack content digest (SHA-256 of the reviewed content): `c9bbc1bf3bdbccf5a3d2d7ed872e7536700292d887e0fe83a11ad34005643e57`
+Pack content digest (SHA-256 of the reviewed content): `0e40c858e094778df9c28fcec2616179a6128c0290a014d4ced2158c638ec712`
 
 ## LG-11 Native-language human review
 

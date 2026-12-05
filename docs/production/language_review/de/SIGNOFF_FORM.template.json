@@ -33,6 +33,6 @@
   },
   "language": "de",
   "note": "BLANK TEMPLATE. Nothing here is a sign-off. A form counts only when a named human completes it and the owner records it in docs/production/execution/language_readiness.json.",
-  "pack_content_digest_expected": "747d39a3476115d512208de0e5e7c0d8edff15b28aff26a978aa6f3a02252d59",
+  "pack_content_digest_expected": "8a22ae03275f52238436c6f8a94aeca62f2527f3fdcc9c89c662aa23a89b6a5f",
   "schema": "ask4mo.language_review.signoff_form/1"
 }

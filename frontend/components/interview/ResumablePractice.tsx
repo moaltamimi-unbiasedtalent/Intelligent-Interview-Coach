@@ -72,13 +72,13 @@ function OwnedSessions() {
       try {
         const data = parseResumableSessions(await api.interviews.listActive({ signal: next.signal }));
         if (next.signal.aborted) return;
-        if (data === null) throw new ApiError({ kind: "server", status: 200, code: "invalid_session_summary", message: "Invalid summary." });
+        if (data === null) throw new ApiError({ kind: "server", status: 200, code: "invalid_session_summary", message: "invalid_session_summary" });
         setSessions(data);
         setError(null);
       } catch (e) {
         if (next.signal.aborted) return;
         setSessions(null);
-        setError(e instanceof ApiError ? e : new ApiError({ kind: "unknown", status: null, code: "unknown", message: "Read failed." }));
+        setError(e instanceof ApiError ? e : new ApiError({ kind: "unknown", status: null, code: "unknown", message: "session_summary_read_failed" }));
       } finally {
         if (!next.signal.aborted) {
           inFlight.current = false;

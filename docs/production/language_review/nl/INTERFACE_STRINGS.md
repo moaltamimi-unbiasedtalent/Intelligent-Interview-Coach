@@ -596,13 +596,13 @@ Appears in: `components/marketing/AboutContent.tsx`, `components/marketing/Marke
 
 Context: Candidate home screen: welcome, next-step cards and feature blocks.
 
-Appears in: `components/coach/HomeEntry.tsx`, `components/home/HomeFeatureBlocks.tsx`, `components/home/HomeHero.tsx`, `components/home/OpportunityEntry.tsx`, `components/home/ReturnJourney.tsx`
+Appears in: `components/coach/HomeEntry.tsx`, `components/home/HomeFeatureBlocks.tsx`, `components/home/HomeHero.tsx`, `components/home/OpportunityEntry.tsx`, `components/home/ReturnJourney.tsx`, `components/interview/ResumablePractice.tsx`
 
 | key | English source | translation | where | hints |
 |---|---|---|---|---|
 | `home.addBackground` | Add your background | Je achtergrond toevoegen | `HomeEntry.tsx` |  |
 | `home.askMo` | Ask Mo | Vraag Mo | `HomeEntry.tsx` |  |
-| `home.continuePractice` | Continue practice | Oefening hervatten | `ReturnJourney.tsx` |  |
+| `home.continuePractice` | Continue practice | Oefening hervatten | `ReturnJourney.tsx` +1 |  |
 | `home.continueYourPractice` | Continue your {role} practice | Ga verder met uw oefening voor {role} | `ReturnJourney.tsx` |  |
 | `home.feat1Body` | Grounded career information and citations when needed. | Onderbouwde loopbaaninformatie en bronvermeldingen wanneer nodig. | composed |  |
 | `home.feat1Title` | Prepare with evidence | Bereid u voor met bewijs | composed |  |
@@ -625,7 +625,7 @@ Appears in: `components/coach/HomeEntry.tsx`, `components/home/HomeFeatureBlocks
 | `home.pasteJobDescription` | Paste a job description | Vacature plakken | `HomeEntry.tsx` |  |
 | `home.pickUp` | Pick up where you left off, or prepare for a new role. | Ga verder waar u gebleven was, of bereid een nieuwe functie voor. | `ReturnJourney.tsx` |  |
 | `home.prepareAnother` | Prepare for another role | Voor een andere functie voorbereiden | `ReturnJourney.tsx` |  |
-| `home.questionsProgress` | {done} of {total} questions | {done} van {total} vragen | `ReturnJourney.tsx` |  |
+| `home.questionsProgress` | {done} of {total} questions | {done} van {total} vragen | `ReturnJourney.tsx` +1 |  |
 | `home.savedMemory` | Saved memory ({count}) | Opgeslagen geheugen ({count}) | `ReturnJourney.tsx` |  |
 | `home.subcopy` | Tell Mo what you’re preparing for. Get a focused plan, evidence when needed, and a clear path into practice. | Vertel Mo waarvoor u zich voorbereidt. Krijg een gericht plan, bewijs waar nodig en een duidelijk pad naar oefenen. | `HomeHero.tsx` |  |
 | `home.welcomeBack` | Welcome back | Welkom terug | `ReturnJourney.tsx` |  |
@@ -1980,7 +1980,7 @@ Appears in: `components/opportunities/PreparationPackSection.tsx`, `components/o
 
 Context: Interview practice: setup, questions, answers, evaluation, deep dive, report.
 
-Appears in: `components/interview/DeepDivePanel.tsx`, `components/interview/InterviewAnswerComposer.tsx`, `components/interview/InterviewEvaluation.tsx`, `components/interview/InterviewProgress.tsx`, `components/interview/InterviewReport.tsx`, `components/interview/InterviewSessionSetup.tsx` and 2 more
+Appears in: `components/interview/DeepDivePanel.tsx`, `components/interview/InterviewAnswerComposer.tsx`, `components/interview/InterviewEvaluation.tsx`, `components/interview/InterviewProgress.tsx`, `components/interview/InterviewReport.tsx`, `components/interview/InterviewSessionSetup.tsx` and 3 more
 
 | key | English source | translation | where | hints |
 |---|---|---|---|---|
@@ -2044,7 +2044,7 @@ Appears in: `components/interview/DeepDivePanel.tsx`, `components/interview/Inte
 | `practice.industryPlaceholder` | e.g. fintech | bijv. fintech | `InterviewSessionSetup.tsx` |  |
 | `practice.interruptedTitle` | Something interrupted your interview | Je gesprek werd onderbroken | `PracticeClient.tsx` |  |
 | `practice.interviewComplete` | Interview complete | Gesprek voltooid | `PracticeClient.tsx` |  |
-| `practice.interviewPracticeTitle` | Interview practice | Gespreksoefening | `PracticeClient.tsx` |  |
+| `practice.interviewPracticeTitle` | Interview practice | Gespreksoefening | `PracticeClient.tsx` +1 |  |
 | `practice.keepGoing` | Keep going | Doorgaan | `PracticeClient.tsx` |  |
 | `practice.leaveForNow` | Leave for now | Voorlopig verlaten | `PracticeClient.tsx` |  |
 | `practice.nextQuestion` | Next question | Volgende vraag | `PracticeClient.tsx` |  |
@@ -3023,7 +3023,7 @@ Appears in: `components/plan/UsageQuotaPanel.tsx`
 
 Context: Shared words and buttons used on many screens (Save, Cancel, errors, the brand line).
 
-Appears in: `components/agent/RecentRuns.tsx`, `components/auth/AccountMenu.tsx`, `components/auth/AccountPanel.tsx`, `components/auth/SignInForm.tsx`, `components/coach/HomeEntry.tsx`, `components/documents/DocumentPicker.tsx` and 24 more
+Appears in: `components/agent/RecentRuns.tsx`, `components/auth/AccountMenu.tsx`, `components/auth/AccountPanel.tsx`, `components/auth/SignInForm.tsx`, `components/coach/HomeEntry.tsx`, `components/documents/DocumentPicker.tsx` and 25 more
 
 | key | English source | translation | where | hints |
 |---|---|---|---|---|
@@ -3034,7 +3034,7 @@ Appears in: `components/agent/RecentRuns.tsx`, `components/auth/AccountMenu.tsx`
 | `common.language` | Language | Taal | `LanguageMenu.tsx` |  |
 | `common.languageUnqualified` | Unqualified | Niet gekwalificeerd | `ConversationLanguageField.tsx` +2 |  |
 | `common.languagesNoneAvailable` | No language is available to real users yet. A language opens only after it completes every qualification check. | Er is nog geen taal beschikbaar voor echte gebruikers. Een taal wordt pas geopend nadat alle kwalificatiecontroles zijn afgerond. | `ConversationLanguageField.tsx` +2 |  |
-| `common.loading` | Loading | Laden | `RecentRuns.tsx` +7 |  |
+| `common.loading` | Loading | Laden | `RecentRuns.tsx` +8 |  |
 | `common.optional` | (optional) | (optioneel) | `HomeEntry.tsx` |  |
 | `common.prepareWithMo` | Prepare with Mo | Voorbereiden met Mo | `MemoryManager.tsx` +1 |  |
 | `common.productName` | Intelligent Interview Coach | Intelligente sollicitatiecoach | `HomeHero.tsx` |  |
@@ -3053,13 +3053,13 @@ Appears in: `components/agent/RecentRuns.tsx`, `components/auth/AccountMenu.tsx`
 
 Context: Main navigation menu and header labels.
 
-Appears in: `components/auth/AccountMenu.tsx`, `components/home/ReturnJourney.tsx`, `components/layout/MobileNavigation.tsx`, `components/layout/MoreMenu.tsx`, `components/layout/PrimaryNavigation.tsx`, `components/layout/nav-items.ts` and 2 more
+Appears in: `app/not-found.tsx`, `components/auth/AccountMenu.tsx`, `components/home/ReturnJourney.tsx`, `components/layout/MobileNavigation.tsx`, `components/layout/MoreMenu.tsx`, `components/layout/PrimaryNavigation.tsx` and 3 more
 
 | key | English source | translation | where | hints |
 |---|---|---|---|---|
 | `nav.account` | Your account | Uw account | `AccountMenu.tsx` +1 |  |
 | `nav.company` | Company research | Bedrijfsonderzoek | `nav-items.ts` |  |
-| `nav.help` | Help | Help | `nav-items.ts` | =EN |
+| `nav.help` | Help | Help | `not-found.tsx` +1 | =EN |
 | `nav.history` | History | Geschiedenis | `nav-items.ts` |  |
 | `nav.more` | More | Meer | `MoreMenu.tsx` |  |
 | `nav.moreDestinations` | More destinations | Meer bestemmingen | `MoreMenu.tsx` |  |
@@ -3071,11 +3071,11 @@ Appears in: `components/auth/AccountMenu.tsx`, `components/home/ReturnJourney.ts
 | `nav.review` | Review & Diagnostics | Beoordeling & diagnose | composed |  |
 | `nav.sources` | Sources | Bronnen | `nav-items.ts` +1 |  |
 
-### `states` (28 strings)
+### `states` (30 strings)
 
 Context: Loading, empty and error state messages shown across the product.
 
-Appears in: `app/error.tsx`, `components/agent/AgentPrepareWorkspace.tsx`, `components/agent/useAgentRun.ts`, `components/auth/RequirePlatformAdmin.tsx`, `components/auth/RouteGuard.tsx`, `components/company/CompanyResearchClient.tsx` and 11 more
+Appears in: `app/error.tsx`, `app/not-found.tsx`, `components/agent/AgentPrepareWorkspace.tsx`, `components/agent/useAgentRun.ts`, `components/auth/RegisterForm.tsx`, `components/auth/RequirePlatformAdmin.tsx` and 16 more
 
 | key | English source | translation | where | hints |
 |---|---|---|---|---|
@@ -3083,17 +3083,19 @@ Appears in: `app/error.tsx`, `components/agent/AgentPrepareWorkspace.tsx`, `comp
 | `states.aiNotConfigured` | AI features are not configured on this Ask4Mo environment, so nothing was started. Your saved work and history remain available. | AI-functies zijn in deze Ask4Mo-omgeving niet ingesteld, dus er is niets gestart. Je opgeslagen werk en je geschiedenis blijven beschikbaar. | `AgentPrepareWorkspace.tsx` +3 |  |
 | `states.aiProviderUnavailable` | The AI service could not complete this request right now. Nothing was lost and nothing was started twice. Please try again in a moment. | De AI-dienst kon dit verzoek nu niet afronden. Er is niets verloren gegaan en niets dubbel gestart. Probeer het over een moment opnieuw. | `AgentPrepareWorkspace.tsx` +3 |  |
 | `states.aiUsageLimit` | You’ve reached a temporary safety limit on AI-generated practice and coaching. Your saved work and history remain available. Please try again in a little while. | Je hebt een tijdelijke veiligheidslimiet bereikt voor door AI gegenereerde oefening en coaching. Je opgeslagen werk en je geschiedenis blijven beschikbaar. Probeer het over een poosje opnieuw. | `errors.ts` |  |
-| `states.checkingSession` | Checking your session | Sessie controleren | `RouteGuard.tsx` |  |
+| `states.backToApp` | Go to Ask4Mo | Naar Ask4Mo | `not-found.tsx` |  |
+| `states.checkingSession` | Checking your session | Sessie controleren | `RouteGuard.tsx` +1 |  |
 | `states.conflict` | This is already being processed. Please wait a moment and try again. | Dit wordt al verwerkt. Wacht even en probeer het opnieuw. | `errors.ts` |  |
-| `states.empty` | Nothing here yet. | Hier is nog niets. | composed |  |
+| `states.empty` | Nothing here yet. | Hier is nog niets. | `ResumablePractice.tsx` |  |
 | `states.forbidden` | You don’t have access to that. | U hebt hier geen toegang toe. | `RequirePlatformAdmin.tsx` +1 |  |
-| `states.genericError` | That request couldn’t be processed. Please try again. | Het verzoek kon niet worden verwerkt. Probeer het opnieuw. | `useAgentRun.ts` +3 |  |
+| `states.genericError` | That request couldn’t be processed. Please try again. | Het verzoek kon niet worden verwerkt. Probeer het opnieuw. | `useAgentRun.ts` +6 |  |
 | `states.historyRestricted` | This interview is outside the history included in your current view. It has not been deleted and is still stored. You can still export or delete your data from your account. | Dit gesprek valt buiten de geschiedenis die in je huidige weergave is opgenomen. Het is niet verwijderd en nog steeds opgeslagen. Je kunt je gegevens nog steeds exporteren of verwijderen via je account. | `HistoryDetailClient.tsx` +1 |  |
 | `states.loading` | Loading | Laden | `RequirePlatformAdmin.tsx` +6 |  |
 | `states.modelProfileNotAvailable` | That AI model profile is not available for your account. Please choose another profile. | Dat AI-modelprofiel is niet beschikbaar voor je account. Kies een ander profiel. | `errors.ts` |  |
 | `states.networkError` | We couldn’t connect right now. Please check your connection and try again. | Kan nu geen verbinding maken. Controleer uw verbinding en probeer het opnieuw. | composed |  |
-| `states.notFound` | We couldn’t find what you were looking for. | We konden niet vinden wat u zocht. | `errors.ts` |  |
+| `states.notFound` | We couldn’t find what you were looking for. | We konden niet vinden wat u zocht. | `not-found.tsx` +1 |  |
 | `states.offline` | You’re offline. Check your internet connection and try again. | U bent offline. Controleer uw internetverbinding en probeer het opnieuw. | `InviteAccept.tsx` +3 |  |
+| `states.pageNotFoundTitle` | Page not found | Pagina niet gevonden | `not-found.tsx` |  |
 | `states.platformPaused` | Ask4Mo is temporarily unavailable for this activity. Your saved data remains available. Please try again later. | Ask4Mo is tijdelijk niet beschikbaar voor deze activiteit. Je opgeslagen gegevens blijven beschikbaar. Probeer het later opnieuw. | `AgentPrepareWorkspace.tsx` +2 |  |
 | `states.rateLimited` | You’ve made too many requests. Please wait a moment and try again. | Te veel verzoeken. Wacht even en probeer het opnieuw. | `errors.ts` |  |
 | `states.reference` | Reference: | Referentie: | `States.tsx` |  |
@@ -3106,7 +3108,7 @@ Appears in: `app/error.tsx`, `components/agent/AgentPrepareWorkspace.tsx`, `comp
 | `states.somethingWentWrong` | Something went wrong | Er is iets misgegaan | `States.tsx` |  |
 | `states.technicalDetails` | Technical details | Technische details | `States.tsx` |  |
 | `states.usageQuotaExhausted` | You have used the AI allowance included for this period. Your saved work and history remain available. It becomes available again when the period resets. | Je hebt het AI-tegoed gebruikt dat voor deze periode is inbegrepen. Je opgeslagen werk en je geschiedenis blijven beschikbaar. Het is weer beschikbaar zodra de periode wordt gereset. | `errors.ts` |  |
-| `states.validationError` | Please check the information and try again. | Controleer de gegevens en probeer het opnieuw. | `errors.ts` |  |
+| `states.validationError` | Please check the information and try again. | Controleer de gegevens en probeer het opnieuw. | `RegisterForm.tsx` +1 |  |
 
 ### `v4nav` (5 strings)
 
