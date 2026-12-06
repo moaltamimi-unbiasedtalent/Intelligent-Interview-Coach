@@ -5,12 +5,12 @@
 
 | Item | Value |
 |---|---|
-| Interface strings | 2688 |
+| Interface strings | 2690 |
 | Mo-voiced sentences | 17 |
 | Email parts | 12 |
 | Interview samples (synthetic prompts) | 12 |
 | Legal and trust strings | 283 |
-| Pack content digest (SHA-256) | `c9bbc1bf3bdbccf5a3d2d7ed872e7536700292d887e0fe83a11ad34005643e57` |
+| Pack content digest (SHA-256) | `0e40c858e094778df9c28fcec2616179a6128c0290a014d4ced2158c638ec712` |
 | Mechanical hints (for attention only) | none |
 | Namespaces without a curated context note | `agentStream`, `betaPricing`, `providerMode`, `recentRuns`, `wsTransfer` |
 | Generator | 06F/1 |
@@ -20,12 +20,12 @@
 | File | SHA-256 |
 |---|---|
 | `INSTRUCTIONS.md` | `70cf1e76c930a30918ed18713b907cf04b5875b5af82706ed983ba82f6c874b7` |
-| `INTERFACE_STRINGS.md` | `b47befabcd734e9d01cae430240670733a5c3887aa1487002833fd773659a05b` |
+| `INTERFACE_STRINGS.md` | `4b6c3dcdf8113f0a351cb8af643b72aaa848974088123c038df16a0da8b58efb` |
 | `MO_SENTENCES.md` | `86a81192da07eb67f826fe3c08572174ef9f9ace894e296104e6284fa477afc7` |
 | `INTERVIEW_SAMPLES.md` | `b33f8ddcbc0691459da5aeb3707ab7f9bf52f606795fa804ad755ada83e892da` |
 | `LEGAL_POINTERS.md` | `ecc68b5ff065afb27f95b71be68fe3c776dc44dceab24f139505b2dbf4a9125d` |
-| `SIGNOFF_FORM.md` | `82d1d099b9dee57a8a5de28eadfb50c073b31ae34bc20815e4e6c4795668d1c1` |
-| `SIGNOFF_FORM.template.json` | `d8997e4c3f127bfc7c65b3a7c0eb727346d05ba14ed0235380ea47b7ad7e5f5c` |
+| `SIGNOFF_FORM.md` | `87b9c0ed5533dcf20d5aa0ce4617c817ceb5f2e602152686ca1940ad624938a5` |
+| `SIGNOFF_FORM.template.json` | `7c62421c30d20f2e76893b45c0dcd55b2572a4592cce7b67481a9064c5ee5a8a` |
 
 ## Start here
 

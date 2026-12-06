@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import type { ActiveSessionSummary } from "@/lib/api/types";
 
 // P10B-W9.2 - Progress/History outage recovery (E2E). Proves the Pilot failure is closed:
 // during a backend outage the candidate sees ONE truthful, recoverable error (never the duplicate
@@ -22,6 +23,10 @@ const PRACTICE = {
   interviews_completed: 2, answers_evaluated: 5, average_practice_score: 70,
   most_common_improvement_area: null, average_answer_seconds: 60, recent_interviews: [],
 };
+const RESUMABLE_SESSION = {
+  session_id: "resume-recovery-e2e", state: "AWAITING_ANSWER", question_number: 1,
+  questions_planned: 5, target_role: "Test Recovery Role", updated_at: "2026-11-30T12:00:00Z",
+} satisfies ActiveSessionSummary;
 
 async function mock(page: Page, ctrl: { down: boolean }) {
   await page.route("**/api/v1/**", async (route) => {
@@ -30,6 +35,10 @@ async function mock(page: Page, ctrl: { down: boolean }) {
       route.fulfill({ status, contentType: "application/json", headers: { "x-request-id": "rid-1" }, body: JSON.stringify(body) });
     if (url.includes("/auth/me")) return json(account()); // auth ALWAYS valid (no forced logout)
     if (url.includes("/capabilities")) return json({ agent_coach_enabled: false, realtime_voice_enabled: false, company_research_enabled: false });
+    if (route.request().method() === "GET" && new URL(url).pathname === "/api/v1/interviews") {
+      if (ctrl.down) return route.abort("failed");
+      return json({ sessions: [RESUMABLE_SESSION] });
+    }
     // Read data regions honour the outage switch.
     if (url.includes("/progress") || url.includes("/memory") || url.includes("/history")) {
       if (ctrl.down) return route.abort("failed");
@@ -89,17 +98,109 @@ test("Progress: one region can fail while the other stays usable (memory ok, pra
 test("History: outage shows a truthful recoverable error, then Retry recovers in place", async ({ page }) => {
   const ctrl = { down: true };
   await mock(page, ctrl);
+  let resumableReads = 0;
+  let completedReads = 0;
+  let authReads = 0;
+  const writes: string[] = [];
+  const authRecovery: string[] = [];
+  const interviewRequests: string[] = [];
+  page.on("request", (request) => {
+    const path = new URL(request.url()).pathname;
+    if (!["GET", "HEAD", "OPTIONS"].includes(request.method())) writes.push(`${request.method()} ${path}`);
+    if (path.startsWith("/api/v1/auth/") && path !== "/api/v1/auth/me") authRecovery.push(path);
+    if (path.startsWith("/api/v1/interviews")) interviewRequests.push(`${request.method()} ${path}`);
+    if (request.method() !== "GET") return;
+    if (path === "/api/v1/auth/me") authReads += 1;
+    if (path === "/api/v1/interviews") resumableReads += 1;
+    if (path === "/api/v1/history/interviews") completedReads += 1;
+  });
 
   await page.goto("/history");
   const alert = page.getByRole("alert").filter({ hasText: /something went wrong/i });
   await expect(alert).toBeVisible();
   await expect(alert).not.toContainText(/check your (internet|connection)/i);
 
+  const resumable = page.getByTestId("resumable-practice");
+  const resumableRetry = resumable.getByRole("button", { name: /try again/i });
+  await expect(resumable.getByRole("alert")).toBeVisible();
+  await expect(resumableRetry).toBeVisible();
+  await expect(resumableRetry).toHaveCount(1);
+  await expect(alert.getByRole("button", { name: /try again/i })).toHaveCount(1);
+  expect(resumableReads).toBeGreaterThan(0);
+  expect(authReads).toBeGreaterThan(0);
+  const initialResumableReads = resumableReads;
+  const initialAuthReads = authReads;
+
   ctrl.down = false;
-  await page.getByRole("button", { name: /try again/i }).click();
+  await alert.getByRole("button", { name: /try again/i }).click();
 
   await expect(page.getByText(/No completed interviews yet/i)).toBeVisible(); // empty state, not an error
   await expect(page.getByRole("alert").filter({ hasText: /something went wrong/i })).toHaveCount(0);
+  expect(resumableReads).toBe(initialResumableReads);
+  await expect(resumableRetry).toBeVisible();
+  await expect(resumable.getByRole("alert")).toBeVisible();
+
+  // Each region owns its retry; the resumable read must not reload completed History.
+  const recoveredCompletedReads = completedReads;
+  const [response] = await Promise.all([
+    page.waitForResponse((response) => response.request().method() === "GET" &&
+      new URL(response.url()).pathname === "/api/v1/interviews"),
+    resumableRetry.click(),
+  ]);
+  await expect.poll(() => resumableReads).toBe(initialResumableReads + 1);
+  await expect(resumable.getByRole("alert")).toHaveCount(0);
+  await expect(resumableRetry).toHaveCount(0);
+  await expect(resumable.getByRole("status")).toHaveCount(0);
+  const resumeLink = resumable.getByRole("link", { name: /Test Recovery Role/ });
+  await expect(resumeLink).toBeVisible();
+  await expect(resumeLink).toHaveAttribute("href", "/practice?session=resume-recovery-e2e");
+  expect(response.status()).toBe(200);
+  expect(await response.json()).toEqual({ sessions: [RESUMABLE_SESSION] });
+  expect(completedReads).toBe(recoveredCompletedReads);
+  expect(authReads).toBe(initialAuthReads);
+  expect(writes).toEqual([]);
+  expect(authRecovery).toEqual([]);
+  expect(interviewRequests).toEqual(Array.from({ length: initialResumableReads + 1 }, () => "GET /api/v1/interviews"));
+  await expect(page.getByText(/No completed interviews yet/i)).toBeVisible();
+  expect(new URL(page.url()).pathname).toBe("/history");
+});
+
+test("History: resumable recovery cannot hide a completed-History failure", async ({ page }) => {
+  const ctrl = { down: true };
+  await mock(page, ctrl);
+  let resumableReads = 0;
+  let completedReads = 0;
+  const writes: string[] = [];
+  page.on("request", (request) => {
+    const path = new URL(request.url()).pathname;
+    if (!["GET", "HEAD", "OPTIONS"].includes(request.method())) writes.push(`${request.method()} ${path}`);
+    if (request.method() !== "GET") return;
+    if (path === "/api/v1/interviews") resumableReads += 1;
+    if (path === "/api/v1/history/interviews") completedReads += 1;
+  });
+  await page.goto("/history");
+  const alert = page.getByRole("alert").filter({ hasText: /something went wrong/i });
+  const resumable = page.getByTestId("resumable-practice");
+  await expect(alert).toBeVisible();
+  await expect(resumable.getByRole("alert")).toBeVisible();
+  const initialCompletedReads = completedReads;
+
+  ctrl.down = false;
+  await resumable.getByRole("button", { name: /try again/i }).click();
+  await expect(resumable.getByRole("link", { name: /Test Recovery Role/ })).toHaveAttribute("href", "/practice?session=resume-recovery-e2e");
+  await expect(resumable.getByRole("alert")).toHaveCount(0);
+  await expect(resumable.getByRole("button", { name: /try again/i })).toHaveCount(0);
+  await expect(resumable.getByRole("status")).toHaveCount(0);
+  await expect(alert).toBeVisible();
+  expect(completedReads).toBe(initialCompletedReads);
+
+  const recoveredResumableReads = resumableReads;
+  await alert.getByRole("button", { name: /try again/i }).click();
+  await expect(page.getByText(/No completed interviews yet/i)).toBeVisible();
+  await expect(alert).toHaveCount(0);
+  await expect(resumable.getByRole("link", { name: /Test Recovery Role/ })).toBeVisible();
+  expect(resumableReads).toBe(recoveredResumableReads);
+  expect(writes).toEqual([]);
   expect(new URL(page.url()).pathname).toBe("/history");
 });
 

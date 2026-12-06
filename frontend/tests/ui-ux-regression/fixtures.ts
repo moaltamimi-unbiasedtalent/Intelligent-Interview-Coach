@@ -179,6 +179,7 @@ export async function installApiMocks(page: Page, options: MockOptions = {}): Pr
       });
 
     if (hit("/interviews/options")) return json(route, { roles: [], levels: [], interview_types: [], languages: [] });
+    if (route.request().method() === "GET" && new URL(url).pathname === "/api/v1/interviews") return json(route, { sessions: [] });
     if (hit("/interviews")) return json(route, { interviews: [] });
 
     if (hit("/documents")) return json(route, { documents: [] });
