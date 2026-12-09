@@ -14,7 +14,7 @@ Artifacts referenced:
 | File | Purpose |
 |------|---------|
 | `deploy/Dockerfile.api` | FastAPI/uvicorn image (Python 3.11, :8000) |
-| `deploy/Dockerfile.web` | Next.js 15 image (Node 20, :3000) |
+| `deploy/Dockerfile.web` | Next.js 15 image (Node 22.23.5, :3000) |
 | `deploy/docker-compose.staging.yml` | db / migrate / api / web / caddy topology |
 | `deploy/.env.staging.example` | env template (safe placeholders only) |
 | `deploy/Caddyfile` | edge TLS termination, HSTS, routing |
@@ -63,7 +63,7 @@ the internal compose network.
   (DB + config probe, returns **503** when not ready). Python 3.11, deps in
   `requirements.txt` + the `[db]` extra (Alembic + psycopg). Migrations run as a
   **separate step**, never per-replica auto-migrate.
-- **Frontend** — Next.js 15 in `frontend/` (Node 20). `npm ci && npm run build`,
+- **Frontend** — Next.js 15 in `frontend/` (Node 22.23.5). `npm ci && npm run build`,
   then `npm run start` on port `3000`. Needs `NEXT_PUBLIC_API_BASE_URL` at build and
   run time (e.g. `https://api.staging.example.com/api/v1`). It is a pure client and
   holds no server secrets.

@@ -58,7 +58,7 @@ jobs:
         run: python -m pytest -q -o addopts='' -p no:cacheprovider tests/test_recovery_operator.py
       - uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: '22.23.5'
       - name: Install connected browser tooling
         working-directory: frontend
         run: |
