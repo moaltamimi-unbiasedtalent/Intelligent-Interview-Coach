@@ -1,7 +1,63 @@
 "use client";
 
-import { useEffect, useId, useRef } from "react";
-import type { ReactNode } from "react";
+import { useEffect, useLayoutEffect, useId, useRef } from "react";
+import type { ReactNode, RefObject } from "react";
+
+// Include native tab stops without requiring an explicit tabindex. Recompute on
+// each boundary crossing because controls can change while a request is pending.
+function eligibleControls(panel: HTMLElement) {
+  const candidates = panel.querySelectorAll<HTMLElement>(
+    'button, input, select, textarea, a[href], summary, [contenteditable], [tabindex]',
+  );
+  return Array.from(candidates).filter(el => {
+    if (el.matches(':disabled, input[type="hidden"]') || el.closest('[hidden], [inert], [aria-hidden="true"]')) return false;
+    if (el.tabIndex < 0 && !(el.isContentEditable && !el.hasAttribute("tabindex"))) return false;
+    if (getComputedStyle(el).visibility !== "visible") return false;
+    for (let node: HTMLElement | null = el; node && node !== panel; node = node.parentElement) {
+      if (getComputedStyle(node).display === "none") return false;
+    }
+    return true;
+  }).sort((a, b) => (a.tabIndex || Infinity) - (b.tabIndex || Infinity));
+}
+
+function namedRadio(el: Element | null): el is HTMLInputElement {
+  return el instanceof HTMLInputElement && el.type === "radio" && el.name !== "";
+}
+
+function sameGroup(a: Element, b: Element | null) {
+  return namedRadio(a) && namedRadio(b) && a.name === b.name &&
+    a.form === b.form && a.getRootNode() === b.getRootNode();
+}
+
+// A group contributes one stop. With no eligible selection, enter from the
+// direction of travel. Leave selection itself (including arrows) to the browser.
+function tabStops(panel: HTMLElement, reverse: boolean) {
+  const controls = eligibleControls(panel);
+  return controls.filter(el => {
+    if (!namedRadio(el)) return true;
+    const group = controls.filter((member): member is HTMLInputElement => sameGroup(el, member));
+    return el === (group.find(member => member.checked) ?? group[reverse ? group.length - 1 : 0]);
+  });
+}
+
+function restore(target: Element | null | undefined) {
+  if (!(target instanceof HTMLElement) || !target.isConnected || target === document.body ||
+      target.matches(':disabled, [aria-disabled="true"]') || target.closest('[inert], [hidden], [aria-hidden="true"]')) return;
+  const modal = document.querySelector('[aria-modal="true"]');
+  if (modal && !modal.contains(target)) return;
+  if (getComputedStyle(target).visibility !== "visible") return;
+  for (let node: HTMLElement | null = target; node; node = node.parentElement) {
+    if (getComputedStyle(node).display === "none") return;
+  }
+  target.focus();
+}
+
+function restoreFocus(trigger: Element | null, fallback?: RefObject<HTMLElement | null>) {
+  if (document.activeElement !== document.body) return;
+  restore(trigger);
+  // Read at close, since the replacement link does not exist when the dialog opens.
+  if (document.activeElement === document.body) restore(fallback?.current);
+}
 
 /**
  * Label-agnostic base (no i18n import, so operator-only screens do not pull the locale catalogues into their
@@ -29,6 +85,7 @@ export function ConfirmDialogBase({
   onConfirm,
   onCancel,
   testId,
+  restoreFocusFallback,
 }: {
   open: boolean;
   title: string;
@@ -41,6 +98,7 @@ export function ConfirmDialogBase({
   onConfirm: () => void;
   onCancel: () => void;
   testId?: string;
+  restoreFocusFallback?: RefObject<HTMLElement | null>;
 }) {
   const titleId = useId();
   const descId = useId();
@@ -50,17 +108,41 @@ export function ConfirmDialogBase({
   const busyRef = useRef(busy);
   busyRef.current = busy;
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!open) return;
-    opener.current = document.activeElement;
-    cancelRef.current?.focus();
+    const panel = panelRef.current!;
+    if (!panel.contains(document.activeElement)) opener.current = document.activeElement;
+    const keepInside = (event: FocusEvent) => {
+      if (event.target instanceof HTMLElement && !event.target.closest('[role="alertdialog"], [role="dialog"]')) {
+        (busyRef.current ? panel : cancelRef.current)?.focus();
+      }
+    };
+    (busyRef.current ? panel : cancelRef.current)?.focus();
+    document.addEventListener("focusin", keepInside);
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     return () => {
+      document.removeEventListener("focusin", keepInside);
       document.body.style.overflow = previousOverflow;
-      if (opener.current instanceof HTMLElement) opener.current.focus();
     };
   }, [open]);
+
+  // Passive cleanup runs after the replacement UI has attached its refs.
+  // Never move focus away from a destination, another dialog or a user choice.
+  useEffect(() => {
+    if (!open) return;
+    const trigger = opener.current;
+    return () => restoreFocus(trigger, restoreFocusFallback);
+  }, [open, restoreFocusFallback]);
+
+  useLayoutEffect(() => {
+    const panel = panelRef.current;
+    if (!open || !panel) return;
+    if (eligibleControls(panel).some(el => el === document.activeElement)) return;
+    // A native disabled button can drop focus to the document. Park on the
+    // named panel during the write and return to Cancel on refusal.
+    (busy ? panel : cancelRef.current)?.focus();
+  }, [open, busy]);
 
   if (!open) return null;
 
@@ -71,18 +153,14 @@ export function ConfirmDialogBase({
       return;
     }
     if (e.key !== "Tab") return;
-    const focusable = panelRef.current?.querySelectorAll<HTMLElement>(
-      'button:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])',
-    );
-    if (!focusable || focusable.length === 0) return;
-    const first = focusable[0];
-    const last = focusable[focusable.length - 1];
-    if (e.shiftKey && document.activeElement === first) {
+    const panel = e.currentTarget as HTMLElement;
+    const stops = tabStops(panel, e.shiftKey);
+    const active = document.activeElement;
+    const index = stops.findIndex(el => el === active || sameGroup(el, active));
+    const next = index < 0 ? undefined : stops[index + (e.shiftKey ? -1 : 1)];
+    if (!next || namedRadio(active) || namedRadio(next)) {
       e.preventDefault();
-      last.focus();
-    } else if (!e.shiftKey && document.activeElement === last) {
-      e.preventDefault();
-      first.focus();
+      (next ?? stops[e.shiftKey ? stops.length - 1 : 0] ?? panel).focus();
     }
   };
 
@@ -90,11 +168,18 @@ export function ConfirmDialogBase({
     <div
       className="fixed inset-0 z-modal flex items-end justify-center bg-black/50 p-3 sm:items-center"
       onMouseDown={(e) => {
-        if (e.target === e.currentTarget && !busy) onCancel();
+        if (e.target === e.currentTarget) {
+          e.preventDefault();
+          if (!busy) onCancel();
+        }
       }}
     >
       <div
         ref={panelRef}
+        tabIndex={-1}
+        onMouseDown={e => {
+          if (busy && !(e.target instanceof HTMLElement && eligibleControls(e.currentTarget).includes(e.target))) e.preventDefault();
+        }}
         role="alertdialog"
         aria-modal="true"
         aria-labelledby={titleId}

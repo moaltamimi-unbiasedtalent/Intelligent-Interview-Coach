@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useId, useState } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useI18n } from "@/components/i18n/I18nProvider";
 import { PageHeader } from "@/components/layout/PageHeader";
@@ -31,12 +31,29 @@ const selectCls =
 
 /** One workspace: people, invitations, what is shared, settings. Every control reflects server-derived capabilities; the server re-checks every action. */
 export function WorkspaceDetail({ workspaceId }: { workspaceId: number }) {
+  // Remount even when returning to the same ID after visiting another Workspace.
+  return <WorkspaceInstance key={workspaceId} workspaceId={workspaceId} />;
+}
+
+function WorkspaceInstance({ workspaceId }: { workspaceId: number }) {
+  // Retirement is synchronous, including the interval before React commits the deleted UI.
+  const alive = useRef(false);
+  const retired = useRef(false);
+  const writing = useRef(false);
+  const details = useRef(0);
+  const transfers = useRef(0);
+  const deletedLink = useRef<HTMLAnchorElement>(null);
+  useLayoutEffect(() => {
+    alive.current = !retired.current;
+    return () => { alive.current = false; };
+  }, []);
+
   const { t, formatDate } = useI18n();
   const router = useRouter();
   const ids = useId();
   const [ws, setWs] = useState<Detail | null>(null);
   const [shares, setShares] = useState<ShareGrantOut[]>([]);
-  const [state, setState] = useState<"loading" | "ready" | "gone" | "error">("loading");
+  const [state, setState] = useState<"loading" | "ready" | "gone" | "deleted" | "error">("loading");
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<Notice>(null);
   const [pending, setPending] = useState<Pending>(null);
@@ -52,23 +69,31 @@ export function WorkspaceDetail({ workspaceId }: { workspaceId: number }) {
 
   // The transfer state is loaded on its own so that a failure (or a malformed answer) shows an explicit error in THAT section and never blanks the workspace page.
   const loadTransfer = useCallback(async () => {
+    if (!alive.current) return;
+    const request = ++transfers.current;
     try {
       const r = await api.workspaces.transferState(workspaceId);
+      if (!alive.current || request !== transfers.current) return;
       setTransfer(r.transfer);
       setTransferState("ready");
     } catch {
-      setTransferState("error");
+      if (alive.current && request === transfers.current) setTransferState("error");
     }
   }, [workspaceId]);
 
   const load = useCallback(async () => {
+    if (!alive.current) return;
+    const request = ++details.current;
+    ++transfers.current;
     try {
       const [detail, sh] = await Promise.all([api.workspaces.get(workspaceId), api.workspaces.shares(workspaceId)]);
+      if (!alive.current || request !== details.current) return;
       setWs(detail);
       setRenameTo(detail.name);
       setShares(sh.shares);
       setState("ready");
     } catch (e) {
+      if (!alive.current || request !== details.current) return;
       setState(e instanceof ApiError && e.status === 404 ? "gone" : "error");
       return;
     }
@@ -80,53 +105,84 @@ export function WorkspaceDetail({ workspaceId }: { workspaceId: number }) {
   const caps = ws?.capabilities;
   const archived = ws ? ws.status !== "active" : false;
 
-  const run = async (fn: () => Promise<unknown>, success?: string) => {
+  const beginWrite = () => {
+    if (!alive.current || writing.current) return false;
+    writing.current = true;
     setBusy(true);
+    return true;
+  };
+
+  const endWrite = () => {
+    writing.current = false;
+    if (alive.current) setBusy(false);
+  };
+
+  const run = async (fn: () => Promise<unknown>, success?: string) => {
+    if (!beginWrite()) return false;
     setNotice(null);
     try {
       await fn();
+      if (!alive.current) return false;
       if (success) setNotice({ tone: "success", text: success });
       await load();
-      return true;
+      return alive.current;
     } catch (e) {
-      setNotice({ tone: "danger", text: t(workspaceErrorKey(e)) });
+      if (alive.current) setNotice({ tone: "danger", text: t(workspaceErrorKey(e)) });
       return false;
     } finally {
-      setBusy(false);
+      endWrite();
     }
   };
 
-  const closeDialog = () => { if (busy) return; setPending(null); setDialogError(null); setTypedName(""); };
+  const closeDialog = () => { if (!alive.current || writing.current) return; setPending(null); setDialogError(null); setTypedName(""); };
 
   const confirmPending = async () => {
-    if (!pending || !ws) return;
+    if (!alive.current || !pending || !ws || writing.current) return;
     const needsName = pending.kind === "delete";
     if (needsName && typedName.trim() !== ws.name) { setDialogError(t("wsMgmt.errValidation")); return; }
-    setBusy(true);
+    if (!beginWrite()) return;
     setDialogError(null);
     try {
       if (pending.kind === "remove") {
         await api.workspaces.removeMember(ws.id, pending.member.user_id);
+        if (!alive.current) return;
         setNotice({ tone: "success", text: t("wsMgmt.memberRemoved") });
       } else if (pending.kind === "leave") {
         await api.workspaces.leave(ws.id);
+        if (!alive.current) return;
         router.push("/workspaces");
         return;
       } else if (pending.kind === "archive") {
         await api.workspaces.archive(ws.id);
+        if (!alive.current) return;
         setNotice({ tone: "success", text: t("wsMgmt.archivedNotice") });
       } else if (pending.kind === "delete") {
         await api.workspaces.remove(ws.id, typedName.trim());
-        router.push("/workspaces");
+        if (!alive.current) return;
+        retired.current = true;
+        alive.current = false;
+        ++details.current;
+        ++transfers.current;
+        setPending(null);
+        setTypedName("");
+        setDialogError(null);
+        setNotice(null);
+        setBusy(false);
+        setState("deleted");
+        try {
+          router.push("/workspaces");
+        } catch {
+          // The deletion succeeded. Keep the localized status and ordinary list link.
+        }
         return;
       }
       setPending(null);
       setTypedName("");
       await load();
     } catch (e) {
-      setDialogError(t(workspaceErrorKey(e)));
+      if (alive.current) setDialogError(t(workspaceErrorKey(e)));
     } finally {
-      setBusy(false);
+      endWrite();
     }
   };
 
@@ -145,12 +201,14 @@ export function WorkspaceDetail({ workspaceId }: { workspaceId: number }) {
       </section>
     );
 
-  if (state === "gone" || !ws)
+  if (state === "deleted" || state === "gone" || !ws)
     return (
       <section>
         {header(t("workspaces.title"))}
-        <p className="text-sm text-muted" role="alert">{t("wsMgmt.errNotFound")}</p>
-        <p className="mt-3"><Link href="/workspaces" className="text-sm font-semibold text-accent hover:underline">{t("wsMgmt.backToList")}</Link></p>
+        {state === "deleted"
+          ? <p role="status">{t("wsMgmt.deletedNotice")}</p>
+          : <p className="text-sm text-muted" role="alert">{t("wsMgmt.errNotFound")}</p>}
+        <p className="mt-3"><Link ref={state === "deleted" ? deletedLink : undefined} href="/workspaces" className="text-sm font-semibold text-accent hover:underline">{t("wsMgmt.backToList")}</Link></p>
       </section>
     );
   const memberName = (m: WorkspaceMember) => (m.is_me ? `${m.label} (${t("wsMgmt.you")})` : m.label);
@@ -234,16 +292,17 @@ export function WorkspaceDetail({ workspaceId }: { workspaceId: number }) {
                 <h3 className="text-sm font-semibold">{t("wsMgmt.inviteTitle")}</h3>
                 <form className="flex flex-wrap items-end gap-2" onSubmit={async (e) => {
                   e.preventDefault();
-                  if (!inviteEmail.trim()) return;
-                  setBusy(true); setNotice(null);
+                  if (!inviteEmail.trim() || !beginWrite()) return;
+                  setNotice(null);
                   try {
                     const r = await api.workspaces.invite(ws.id, inviteEmail.trim(), inviteRole);
+                    if (!alive.current) return;
                     setNotice({ tone: r.email_delivery === "submitted" ? "success" : "warning", text: t(r.email_delivery === "submitted" ? "wsMgmt.inviteSubmitted" : "wsMgmt.inviteNotSubmitted") });
                     setInviteEmail("");
                     await load();
                   } catch (err) {
-                    setNotice({ tone: "danger", text: t(workspaceErrorKey(err)) });
-                  } finally { setBusy(false); }
+                    if (alive.current) setNotice({ tone: "danger", text: t(workspaceErrorKey(err)) });
+                  } finally { endWrite(); }
                 }}>
                   <div className="grid gap-1">
                     <label htmlFor={`${ids}-email`} className="text-xs font-semibold">{t("wsMgmt.inviteEmail")}</label>
@@ -301,7 +360,7 @@ export function WorkspaceDetail({ workspaceId }: { workspaceId: number }) {
                     <Button size="sm" variant="ghost" aria-label={`${t("wsMgmt.viewShared")}: ${shareLabel(s)}`} onClick={() => setViewing(s)}>{t("wsMgmt.viewShared")}</Button>
                     {s.mine && (
                       <Button size="sm" variant="ghost" disabled={busy} aria-label={`${t("wsMgmt.stopSharing")}: ${shareLabel(s)}`}
-                        onClick={async () => { const ok = await run(() => api.shares.revoke(s.id), t("wsMgmt.shareStopped")); if (ok && viewing?.id === s.id) setViewing(null); }}>
+                        onClick={async () => { const ok = await run(() => api.shares.revoke(s.id), t("wsMgmt.shareStopped")); if (alive.current && ok && viewing?.id === s.id) setViewing(null); }}>
                         {t("wsMgmt.stopSharing")}
                       </Button>
                     )}
@@ -311,7 +370,15 @@ export function WorkspaceDetail({ workspaceId }: { workspaceId: number }) {
             ))}
           </ul>
           {viewing && <SharedItemViewer resourceType={viewing.resource_type} resourceId={viewing.resource_id} onClose={() => setViewing(null)} />}
-          {archived ? <p className="text-sm text-muted">{t("wsMgmt.shareArchived")}</p> : <ShareItemForm workspaceId={ws.id} disabled={busy} onShared={async () => { setNotice({ tone: "success", text: t("wsMgmt.shareDone") }); await load(); }} onError={(e) => setNotice({ tone: "danger", text: t(workspaceErrorKey(e)) })} />}
+          {archived ? <p className="text-sm text-muted">{t("wsMgmt.shareArchived")}</p> : (
+            <ShareItemForm workspaceId={ws.id} disabled={busy}
+              onShared={async () => {
+                if (!alive.current) return;
+                setNotice({ tone: "success", text: t("wsMgmt.shareDone") });
+                await load();
+              }}
+              onError={(e) => { if (alive.current) setNotice({ tone: "danger", text: t(workspaceErrorKey(e)) }); }} />
+          )}
         </section>
 
         {(caps?.can_rename || caps?.can_archive || caps?.can_restore || caps?.can_delete) && (
@@ -356,6 +423,7 @@ export function WorkspaceDetail({ workspaceId }: { workspaceId: number }) {
         onConfirm={() => void confirmPending()}
         onCancel={closeDialog}
         testId="workspace-confirm"
+        restoreFocusFallback={deletedLink}
       >
         <p>
           {pending?.kind === "remove" ? t("wsMgmt.removeBody", { name: dialogName })
@@ -375,8 +443,9 @@ export function WorkspaceDetail({ workspaceId }: { workspaceId: number }) {
         open={proposeFor !== null}
         workspace={{ id: ws.id, name: ws.name }}
         member={proposeFor}
-        onClose={() => setProposeFor(null)}
+        onClose={() => { if (alive.current) setProposeFor(null); }}
         onProposed={(proposed) => {
+          if (!alive.current) return;
           setProposeFor(null);
           setNotice({ tone: proposed.email_delivery === "submitted" ? "success" : "warning",
             text: t(proposed.email_delivery === "submitted" ? "wsTransfer.proposedNotice" : "wsTransfer.proposedNoticeNotSent") });
@@ -399,6 +468,11 @@ function ShareItemForm({ workspaceId, disabled, onShared, onError }: {
   const [itemId, setItemId] = useState("");
   const [consent, setConsent] = useState(false);
   const [sending, setSending] = useState(false);
+  const mounted = useRef(false);
+  useLayoutEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
 
   useEffect(() => {
     let live = true;
@@ -406,13 +480,13 @@ function ShareItemForm({ workspaceId, disabled, onShared, onError }: {
     setItemId("");
     setConsent(false);
     const load = loadShareableItems(type, api);
-    load.then((rows) => { if (live) { setItems(rows); setLoaded(true); } })
-      .catch(() => { if (live) { setItems([]); setLoaded(true); } });
+    load.then((rows) => { if (mounted.current && live) { setItems(rows); setLoaded(true); } })
+      .catch(() => { if (mounted.current && live) { setItems([]); setLoaded(true); } });
     return () => { live = false; };
   }, [type]);
 
   const submit = async () => {
-    if (!itemId || !consent) return;
+    if (!mounted.current || disabled || sending || !itemId || !consent) return;
     const selected = items.find((item) => item.id === itemId);
     if (type === "interview_report" && !selected?.generation) return;
     setSending(true);
@@ -422,19 +496,23 @@ function ShareItemForm({ workspaceId, disabled, onShared, onError }: {
       } else {
         await api.shares.create(workspaceId, type, itemId, true);
       }
+      if (!mounted.current) return;
       setConsent(false);
       setItemId("");
       await onShared();
     } catch (e) {
+      if (!mounted.current) return;
       if (type === "interview_report" && e instanceof ApiError && e.status === 409) {
         // Refresh the choices, never the consent or a pending POST.
         setConsent(false);
         setItemId("");
-        try { setItems(await loadShareableItems(type, api)); } catch { setItems([]); }
+        const rows = await loadShareableItems(type, api).catch(() => []);
+        if (!mounted.current) return;
+        setItems(rows);
       }
       onError(e);
     } finally {
-      setSending(false);
+      if (mounted.current) setSending(false);
     }
   };
 

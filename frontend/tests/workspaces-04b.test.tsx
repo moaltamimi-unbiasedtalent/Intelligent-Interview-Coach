@@ -556,3 +556,195 @@ describe("Localisation of the 04B copy", () => {
     await act(async () => { /* settle */ });
   });
 });
+
+describe("Workspace lifetime and deletion", () => {
+  function pending<T>() {
+    let resolve!: (value: T) => void;
+    let reject!: (error: Error) => void;
+    const promise = new Promise<T>((yes, no) => { resolve = yes; reject = no; });
+    return { promise, resolve, reject };
+  }
+  const view = (id = 7) => <I18nProvider initialLocale="en"><WorkspaceDetail workspaceId={id} /></I18nProvider>;
+  const button = (key: string) => screen.getByRole("button", { name: t(key) });
+  const startDelete = async () => {
+    fireEvent.click(await screen.findByRole("button", { name: t("wsMgmt.deleteAction") }));
+    fireEvent.change(screen.getByLabelText(t("wsMgmt.confirmNameLabel")), { target: { value: "Team Alpha" } });
+    fireEvent.click(button("wsMgmt.deleteConfirm"));
+  };
+  const retired = () => {
+    expect(screen.getByText(t("wsMgmt.deletedNotice"))).toHaveAttribute("role", "status");
+    expect(screen.getByRole("link", { name: t("wsMgmt.backToList") })).toHaveAttribute("href", "/workspaces");
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(screen.queryByRole("button", { name: t("wsMgmt.deleteAction") })).toBeNull();
+    expect(screen.queryByText("Team Alpha")).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(api.workspaces.remove).toHaveBeenCalledTimes(1);
+    expect(push).toHaveBeenCalledTimes(1);
+  };
+  async function share() {
+    await screen.findByRole("option", { name: "Led a launch" });
+    fireEvent.change(screen.getByLabelText(t("wsMgmt.shareItem")), { target: { value: "5" } });
+    fireEvent.click(screen.getByRole("checkbox", { name: t("wsMgmt.shareConsent") }));
+    fireEvent.click(button("wsMgmt.shareAction"));
+    expect(api.shares.create).toHaveBeenCalledTimes(1);
+  }
+
+  it.each(["success", "failure"])("discards late refresh %s after successful deletion", async (outcome) => {
+    const old = pending<ReturnType<typeof detail>>();
+    api.workspaces.get.mockResolvedValueOnce(detail("workspace_owner")).mockReturnValueOnce(old.promise);
+    render(view());
+    await share();
+    await waitFor(() => expect(api.workspaces.get).toHaveBeenCalledTimes(2));
+    await startDelete();
+    await screen.findByText(t("wsMgmt.deletedNotice"));
+    retired();
+    await act(async () => {
+      if (outcome === "success") old.resolve(detail("workspace_owner"));
+      else old.reject(new Error("delayed"));
+    });
+    retired();
+    expect(api.workspaces.transferState).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(["deleted", "unmounted"])("does not refresh after a delayed share on a %s instance", async (reason) => {
+    const held = pending<void>();
+    api.shares.create.mockReturnValueOnce(held.promise);
+    const page = render(view());
+    await share();
+    if (reason === "deleted") {
+      await startDelete();
+      await screen.findByText(t("wsMgmt.deletedNotice"));
+    } else page.unmount();
+    await act(async () => held.resolve());
+    expect(api.workspaces.get).toHaveBeenCalledTimes(1);
+    if (reason === "deleted") retired();
+  });
+
+  it("retires even when list navigation throws, then permits a fresh visit with the same ID", async () => {
+    const page = render(view());
+    push.mockImplementationOnce(() => { throw new Error("navigation unavailable"); });
+    await startDelete();
+    await screen.findByText(t("wsMgmt.deletedNotice"));
+    retired();
+    page.unmount();
+    render(view());
+    await screen.findByRole("button", { name: t("wsMgmt.deleteAction") });
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(api.workspaces.get).toHaveBeenCalledTimes(2);
+  });
+
+  it("ignores an earlier transfer answer after a new successful refresh", async () => {
+    const old = pending<void>();
+    api.workspaces.transferState.mockReturnValueOnce(old.promise);
+    render(view());
+    await share();
+    await waitFor(() => expect(api.workspaces.transferState).toHaveBeenCalledTimes(2));
+    await act(async () => old.reject(new Error("late transfer")));
+    expect(screen.queryByText(t("wsTransfer.loadFailed"))).toBeNull();
+  });
+
+  it("discards a transfer completion on a deleted instance", async () => {
+    const held = pending<{ transfer: null }>();
+    api.workspaces.transferState.mockReturnValueOnce(held.promise);
+    render(view());
+    await startDelete();
+    await screen.findByText(t("wsMgmt.deletedNotice"));
+    await act(async () => held.resolve({ transfer: null }));
+    retired();
+  });
+
+  it("ignores an older sharing refresh after a newer rename refresh", async () => {
+    const old = pending<ReturnType<typeof detail>>();
+    api.workspaces.get.mockResolvedValueOnce(detail("workspace_owner")).mockReturnValueOnce(old.promise)
+      .mockResolvedValueOnce(detail("workspace_owner", { name: "Newer" }));
+    render(view());
+    await share();
+    await waitFor(() => expect(api.workspaces.get).toHaveBeenCalledTimes(2));
+    fireEvent.change(screen.getByLabelText(t("wsMgmt.settingsRename")), { target: { value: "Newer" } });
+    fireEvent.click(button("wsMgmt.renameSave"));
+    await screen.findByRole("heading", { name: "Newer" });
+    await act(async () => old.resolve(detail("workspace_owner")));
+    expect(screen.getByRole("heading", { name: "Newer" })).toBeInTheDocument();
+  });
+
+  it("discards stale membership and controls after an ID change", async () => {
+    const old = pending<ReturnType<typeof detail>>();
+    api.workspaces.get.mockReturnValueOnce(old.promise).mockResolvedValueOnce(detail("workspace_member", { id: 8, name: "Beta" }));
+    const page = render(view());
+    page.rerender(view(8));
+    await screen.findByRole("heading", { name: "Beta" });
+    await act(async () => old.resolve(detail("workspace_owner")));
+    expect(screen.getByRole("heading", { name: "Beta" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: t("wsMgmt.deleteAction") })).toBeNull();
+    expect(api.workspaces.transferState).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(["unmount", "change"])("does not navigate on delete completion after %s", async (reason) => {
+    const held = pending<void>();
+    api.workspaces.remove.mockReturnValueOnce(held.promise);
+    const page = render(view());
+    await startDelete();
+    if (reason === "unmount") page.unmount();
+    else {
+      api.workspaces.get.mockResolvedValue(detail("workspace_owner", { id: 8, name: "Beta" }));
+      page.rerender(view(8));
+      await screen.findByRole("heading", { name: "Beta" });
+    }
+    await act(async () => held.resolve());
+    expect(push).not.toHaveBeenCalled();
+    if (reason === "change") expect(screen.getByRole("heading", { name: "Beta" })).toBeInTheDocument();
+  });
+
+  it("holds rapid activation to one POST and permits a deliberate retry after refusal", async () => {
+    const held = pending<void>();
+    api.workspaces.remove.mockReturnValueOnce(held.promise);
+    render(view());
+    await startDelete();
+    const modal = screen.getByRole("alertdialog");
+    for (const control of within(modal).getAllByRole("button")) {
+      expect(control).toBeDisabled();
+      fireEvent.click(control);
+    }
+    expect(api.workspaces.remove).toHaveBeenCalledTimes(1);
+    await act(async () => held.reject(new Error("refused")));
+    expect(within(modal).getByRole("alert")).toBeVisible();
+    expect(screen.getByLabelText(t("wsMgmt.confirmNameLabel"))).toHaveValue("Team Alpha");
+    expect(push).not.toHaveBeenCalled();
+    fireEvent.click(button("wsMgmt.deleteConfirm"));
+    await screen.findByText(t("wsMgmt.deletedNotice"));
+    expect(api.workspaces.remove).toHaveBeenCalledTimes(2);
+    expect(push).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not fetch replacement report choices after retirement on a delayed 409", async () => {
+    const held = pending<void>();
+    api.shares.create.mockReturnValueOnce(held.promise);
+    render(view());
+    fireEvent.change(await screen.findByLabelText(t("wsMgmt.shareType")), { target: { value: "interview_report" } });
+    await screen.findByRole("option", { name: "PM #9" });
+    fireEvent.change(screen.getByLabelText(t("wsMgmt.shareItem")), { target: { value: "9" } });
+    fireEvent.click(screen.getByRole("checkbox", { name: t("wsMgmt.shareConsent") }));
+    fireEvent.click(button("wsMgmt.shareAction"));
+    expect(api.shares.create).toHaveBeenCalledTimes(1);
+    await startDelete();
+    await screen.findByText(t("wsMgmt.deletedNotice"));
+    await act(async () => held.reject(new ApiError({ status: 409, code: "conflict", kind: "conflict", message: "changed" })));
+    expect(api.history.list).toHaveBeenCalledTimes(1);
+    retired();
+  });
+
+  it("does not refresh old membership after a role change completes on a different page", async () => {
+    const held = pending<void>();
+    api.workspaces.setMemberRole.mockReturnValueOnce(held.promise);
+    const page = render(view());
+    fireEvent.click(await screen.findByRole("button", { name: t("wsMgmt.makeAdmin") + ": m***@x.com" }));
+    expect(api.workspaces.setMemberRole).toHaveBeenCalledTimes(1);
+    api.workspaces.get.mockResolvedValue(detail("workspace_member", { id: 8, name: "Beta" }));
+    page.rerender(view(8));
+    await screen.findByRole("heading", { name: "Beta" });
+    await act(async () => held.resolve());
+    expect(api.workspaces.get).toHaveBeenCalledTimes(2);
+    expect(screen.queryByText(t("wsMgmt.roleChanged"))).toBeNull();
+    expect(screen.queryByRole("button", { name: t("wsMgmt.deleteAction") })).toBeNull();
+  });
+});
