@@ -100,6 +100,338 @@ def _read(rel: str) -> str:
     return p.read_text(encoding="utf-8") if p.exists() else ""
 
 
+# CI runs this evaluator without a TS toolchain. This is a closed grammar for the
+# dialog module. Consume in execution order, with no gaps for unexamined statements.
+# New helpers, effects or JSX shapes require review. The React tests separately
+# exercise real rendering, focus movement and callback dispatch.
+_DIALOG_TOKEN = re.compile(
+    r'''[ \t\r\n\f\v\u2028\u2029]+|//[^\r\n\u2028\u2029]*|/\*.*?\*/|"[^"\\]*"|'[^'\\]*'|'''
+    r'''[\w$]+|===|!==|=>|\?\.|\?\?|&&|\|\||\.\.\.|[^\s"'`\\]''', re.DOTALL,
+)
+
+
+def _dialog_tokens(source: str):
+    """Match at the cursor. Never search inside a skipped or unsupported literal."""
+    pos = 0
+    newline = comment = False
+    while pos < len(source):
+        match = _DIALOG_TOKEN.match(source, pos)
+        if not match:
+            raise ValueError("unsupported dialog syntax")
+        token = match.group()
+        pos = match.end()
+        if token.isspace() or token.startswith(("//", "/*")):
+            if not token.isspace():
+                if "@jsx" in token:
+                    raise ValueError("unreviewed JSX directive")
+                comment = True
+            newline |= bool(re.search(r"[\n\r\u2028\u2029]", token))
+            continue
+        if token.startswith("'"):
+            token = '"' + token[1:-1] + '"'
+        yield token, newline, comment
+        newline = comment = False
+    yield "", True, comment
+
+
+class _DialogReader:
+    def __init__(self, source: str):
+        self.token = ""
+        self.in_view = False
+        self.tokens = _dialog_tokens(source)
+        self.advance()
+
+    def advance(self):
+        previous = self.token
+        self.token, self.newline, self.comment = next(self.tokens)
+        # JS-style comments in JSX children can contain live markup.
+        # A comment alone inside an expression container is inert. Consume it
+        # only at a reviewed child position, never as the supplied content.
+        if self.in_view and self.comment and not (previous == "{" and self.token == "}"):
+            raise ValueError("ambiguous comment inside dialog markup")
+
+    def require(self, pattern: str, reason: str):
+        """Match a production at the cursor. Only omit safe statement terminators."""
+        for expected, _, _ in _dialog_tokens(pattern):
+            if not expected:
+                break
+            if expected == ";" and self.token != ";":
+                if self.token in ("}", "") or (self.newline and self.token in {
+                    "const", "if", "return", "document", "useEffect", "useLayoutEffect",
+                    "busyRef", "import", "function", "export", "target", "e", "for", "restore", "opener",
+                }):
+                    continue
+            if self.token != expected:
+                raise ValueError(reason)
+            self.advance()
+            if expected == "return" and self.newline and self.token not in (";", "}"):
+                raise ValueError("line break changes the return value")
+
+    def child(self, binding: str, reason: str):
+        self.require("{", reason)
+        if self.token == "}" and self.comment:
+            self.require("}{", reason)
+        self.require(binding + "}", reason)
+
+    def tag(self, name: str, layout: str, **attributes: str):
+        """Accept each named prop exactly once, in any order. Never merge spreads."""
+        reason = f"missing or conflicting {layout} attributes"
+        self.require("<" + name, reason)
+        remaining = {key.replace("_", "-"): value for key, value in attributes.items()}
+        remaining["className"] = ""
+        while self.token != ">":
+            key = self.token
+            self.advance_if_attribute(reason)
+            while self.token == "-":
+                self.advance()
+                key += "-" + self.token
+                self.advance_if_attribute(reason)
+            if key not in remaining:
+                raise ValueError(reason)
+            value = remaining.pop(key)
+            self.require("=", reason)
+            if key == "className":
+                # Only HTML class separators count. A non-breaking space, for
+                # instance, joins two utilities into a different class name.
+                if not self.token.startswith('"'):
+                    raise ValueError(f"{layout} needs a static className")
+                classes = re.findall(r"[^ \t\r\n\f]+", self.token[1:-1])
+                if sorted(classes) != sorted(_DIALOG_LAYOUT[layout].split()):
+                    raise ValueError(f"unreviewed {layout} layout")
+                self.advance()
+            elif key == "onClick":
+                self.require("{", reason)
+                callback = value[1:-1]
+                self.require(f"({callback})" if self.token == "(" else callback, reason)
+                self.require("}", reason)
+            else:
+                self.require(value, reason)
+        if remaining:
+            raise ValueError(reason)
+        self.advance()
+
+    def advance_if_attribute(self, reason: str):
+        if not re.fullmatch(r"[a-zA-Z]+", self.token):
+            raise ValueError(reason)
+        self.advance()
+
+
+# Reviewed static utilities by structural role. A valid backdrop class can make
+# a button cover its siblings. Compare the entire multiset for each role, so
+# reordering is harmless but transfers, omissions and duplicates fail closed.
+_BUTTON_CLASSES = (
+    "min-h-[44px] rounded px-4 text-sm text-foreground hover:bg-surface-2 "
+    "focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent "
+    "focus-visible:outline-offset-2 disabled:opacity-50"
+)
+_DIALOG_LAYOUT = {
+    "backdrop": "fixed inset-0 z-modal flex items-end justify-center bg-black/50 p-3 sm:items-center",
+    "panel": "max-h-[90vh] w-full max-w-[480px] overflow-y-auto rounded-lg border border-border bg-surface p-5 shadow-lg",
+    "title": "text-lg font-semibold text-foreground",
+    "description": "mt-3 space-y-3 text-sm text-muted [overflow-wrap:anywhere]",
+    "alert": "mt-3 rounded border border-danger px-3 py-2 text-sm text-foreground",
+    "actions": "mt-5 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end",
+    "cancel": f"{_BUTTON_CLASSES} border border-border-strong font-semibold",
+    "confirm": f"{_BUTTON_CLASSES} border-2 border-danger bg-surface font-semibold",
+}
+
+
+def _focus_helpers(reader: _DialogReader):
+    # These are the only executable dependencies of traversal and restoration.
+    reader.require("""
+        "use client";
+        import { useEffect, useLayoutEffect, useId, useRef } from "react";
+        import type { ReactNode, RefObject } from "react";
+    """, "unexpected dialog imports")
+    reader.require("""
+        function eligibleControls(panel: HTMLElement) {
+          const candidates = panel.querySelectorAll<HTMLElement>(
+            'button, input, select, textarea, a[href], summary, [contenteditable], [tabindex]',
+          );
+          return Array.from(candidates).filter(el => {
+            if (el.matches(':disabled, input[type="hidden"]') || el.closest('[hidden], [inert], [aria-hidden="true"]')) return false;
+            if (el.tabIndex < 0 && !(el.isContentEditable && !el.hasAttribute("tabindex"))) return false;
+            if (getComputedStyle(el).visibility !== "visible") return false;
+            for (let node: HTMLElement | null = el; node && node !== panel; node = node.parentElement) {
+              if (getComputedStyle(node).display === "none") return false;
+            }
+            return true;
+          }).sort((a, b) => (a.tabIndex || Infinity) - (b.tabIndex || Infinity));
+        }
+    """, "eligible controls or tab order changed")
+    reader.require("""
+        function namedRadio(el: Element | null): el is HTMLInputElement {
+          return el instanceof HTMLInputElement && el.type === "radio" && el.name !== "";
+        }
+        function sameGroup(a: Element, b: Element | null) {
+          return namedRadio(a) && namedRadio(b) && a.name === b.name &&
+            a.form === b.form && a.getRootNode() === b.getRootNode();
+        }
+        function tabStops(panel: HTMLElement, reverse: boolean) {
+          const controls = eligibleControls(panel);
+          return controls.filter(el => {
+            if (!namedRadio(el)) return true;
+            const group = controls.filter((member): member is HTMLInputElement => sameGroup(el, member));
+            return el === (group.find(member => member.checked) ?? group[reverse ? group.length - 1 : 0]);
+          });
+        }
+    """, "radio grouping or traversal changed")
+    reader.require("""
+        function restore(target: Element | null | undefined) {
+          if (!(target instanceof HTMLElement) || !target.isConnected || target === document.body ||
+              target.matches(':disabled, [aria-disabled="true"]') || target.closest('[inert], [hidden], [aria-hidden="true"]')) return;
+          const modal = document.querySelector('[aria-modal="true"]');
+          if (modal && !modal.contains(target)) return;
+          if (getComputedStyle(target).visibility !== "visible") return;
+          for (let node: HTMLElement | null = target; node; node = node.parentElement) {
+            if (getComputedStyle(node).display === "none") return;
+          }
+          target.focus();
+        }
+        function restoreFocus(trigger: Element | null, fallback?: RefObject<HTMLElement | null>) {
+          if (document.activeElement !== document.body) return;
+          restore(trigger);
+          if (document.activeElement === document.body) restore(fallback?.current);
+        }
+    """, "unsafe focus restoration")
+
+
+def _focus_effects(reader: _DialogReader):
+    reader.require("""
+        export function ConfirmDialogBase({
+          open, title, children, confirmLabel, cancelLabel, busyLabel, busy = false,
+          error, onConfirm, onCancel, testId, restoreFocusFallback,
+        }: {
+    """, "unexpected export or incoming control bindings")
+    # Skip only the inline prop type. No defaults, nested bodies or executable
+    # expressions are accepted between the binding pattern and the function body.
+    while reader.token != "}":
+        if not re.fullmatch(r"[a-zA-Z]+|[?:;|<>()]|=>", reader.token):
+            raise ValueError("unsupported dialog prop type")
+        reader.advance()
+    reader.require("""
+        }) {
+          const titleId = useId();
+          const descId = useId();
+          const panelRef = useRef<HTMLDivElement>(null);
+          const cancelRef = useRef<HTMLButtonElement>(null);
+          const opener = useRef<Element | null>(null);
+          const busyRef = useRef(busy);
+          busyRef.current = busy;
+    """, "unexpected dialog initialization")
+    reader.require("""
+        useLayoutEffect(() => {
+          if (!open) return;
+          const panel = panelRef.current!;
+          if (!panel.contains(document.activeElement)) opener.current = document.activeElement;
+          const keepInside = (event: FocusEvent) => {
+            if (event.target instanceof HTMLElement && !event.target.closest('[role="alertdialog"], [role="dialog"]')) {
+              (busyRef.current ? panel : cancelRef.current)?.focus();
+            }
+          }
+    """, "unexpected containment handler")
+    # Only this block-bodied arrow declaration can omit its terminator
+    # before the next parenthesized expression at a line break.
+    if reader.token == ";" or not reader.newline:
+        reader.require(";", "missing containment handler terminator")
+    reader.require("""
+          (busyRef.current ? panel : cancelRef.current)?.focus();
+          document.addEventListener("focusin", keepInside);
+          const previousOverflow = document.body.style.overflow;
+          document.body.style.overflow = "hidden";
+          return () => {
+            document.removeEventListener("focusin", keepInside);
+            document.body.style.overflow = previousOverflow;
+          };
+        }, [open]);
+    """, "unexpected opening focus, containment or cleanup")
+    reader.require("""
+        useEffect(() => {
+          if (!open) return;
+          const trigger = opener.current;
+          return () => restoreFocus(trigger, restoreFocusFallback);
+        }, [open, restoreFocusFallback]);
+        useLayoutEffect(() => {
+          const panel = panelRef.current;
+          if (!open || !panel) return;
+          if (eligibleControls(panel).some(el => el === document.activeElement)) return;
+          (busy ? panel : cancelRef.current)?.focus();
+        }, [open, busy]);
+        if (!open) return null;
+    """, "unexpected recovery, refusal or close behavior")
+    reader.require("""
+        const onKeyDown = (e: React.KeyboardEvent) => {
+          if (e.key === "Escape") {
+            e.stopPropagation();
+            if (!busyRef.current) onCancel();
+            return;
+          }
+          if (e.key !== "Tab") return;
+          const panel = e.currentTarget as HTMLElement;
+          const stops = tabStops(panel, e.shiftKey);
+          const active = document.activeElement;
+          const index = stops.findIndex(el => el === active || sameGroup(el, active));
+          const next = index < 0 ? undefined : stops[index + (e.shiftKey ? -1 : 1)];
+          if (!next || namedRadio(active) || namedRadio(next)) {
+            e.preventDefault();
+            (next ?? stops[e.shiftKey ? stops.length - 1 : 0] ?? panel).focus();
+          }
+        };
+    """, "unexpected Escape or Tab behavior")
+
+
+def _dialog_view(reader: _DialogReader):
+    reader.require("return (", "dialog must be returned directly")
+    reader.in_view = True
+    reader.tag("div", "backdrop", onMouseDown="""{(e) => {
+        if (e.target === e.currentTarget) {
+          e.preventDefault();
+          if (!busy) onCancel();
+        }
+    }}""")
+    reader.tag("div", "panel", ref="{panelRef}", tabIndex="{-1}", role='"alertdialog"', aria_modal='"true"',
+               aria_labelledby="{titleId}", aria_describedby="{descId}", data_testid="{testId}",
+               onKeyDown="{onKeyDown}", onMouseDown="""{e => {
+                   if (busy && !(e.target instanceof HTMLElement && eligibleControls(e.currentTarget).includes(e.target))) e.preventDefault();
+               }}""")
+    reader.tag("h2", "title", id="{titleId}")
+    reader.child("title", "missing accessible title")
+    reader.require("</h2>", "missing accessible title")
+    reader.tag("div", "description", id="{descId}")
+    reader.child("children", "missing accessible description")
+    reader.require("</div>", "missing accessible description")
+    reader.require("{error ? (", "refusal must render feedback")
+    reader.tag("p", "alert", role='"alert"')
+    reader.child("error", "missing visible refusal feedback")
+    reader.require("</p>) : null}", "missing visible refusal feedback")
+    reader.tag("div", "actions")
+    reader.tag("button", "cancel", ref="{cancelRef}", type='"button"', onClick="{onCancel}", disabled="{busy}")
+    reader.require("{cancelLabel}</button>", "missing idle Cancel")
+    reader.tag("button", "confirm", type='"button"', onClick="{onConfirm}", disabled="{busy}", aria_busy="{busy}")
+    reader.require("{busy ? busyLabel : confirmLabel}</button></div></div></div>);", "unexpected dialog action or return")
+    reader.in_view = False
+    reader.require("}", "unexpected code after dialog return")
+    if reader.token:
+        raise ValueError("unexpected code outside dialog")
+
+
+def _dialog_failure(source: str) -> str:
+    try:
+        reader = _DialogReader(source)
+        _focus_helpers(reader)
+        _focus_effects(reader)
+        _dialog_view(reader)
+    except ValueError as exc:
+        return str(exc)
+    return ""
+
+
+def destructive_default_focus_is_cancel(source: str) -> bool:
+    return not _dialog_failure(source)
+
+
+
+
 def delete_routes_owner_scoped() -> bool:
     """Exercise the actual route and atomic helper, rather than a method-name spelling.
 
@@ -232,9 +564,10 @@ def run() -> dict[str, tuple[bool, str]]:
           "only GET/HEAD are retried")
 
     # W10.2: the behaviour lives in ConfirmDialogBase (label-agnostic); ConfirmDialog adds localized labels.
-    dialog = _read("frontend/components/ui/ConfirmDialogBase.tsx") + _read("frontend/components/ui/ConfirmDialog.tsx")
-    check("destructive_default_focus_is_cancel", "cancelRef.current?.focus()" in dialog and 'role="alertdialog"' in dialog,
-          "initial focus on Cancel; alertdialog semantics")
+    dialog = _read("frontend/components/ui/ConfirmDialogBase.tsx")
+    failure = _dialog_failure(dialog)
+    check("destructive_default_focus_is_cancel", not failure,
+          failure or "Cancel on idle open and refusal, focusable panel while busy, contained alertdialog")
 
     center = _read("frontend/components/account/DataPrivacyCenter.tsx")
     check("no_window_confirm", "window.confirm" not in center and "confirm(" not in center.replace("onConfirm", "").replace("const confirm", "").replace("confirm =", ""),

@@ -255,7 +255,7 @@ Appears in: `components/stories/StoryShare.tsx`, `components/workspaces/InviteAc
 | `wsMgmt.deleteBody` | All members lose access, and every share, membership and pending invitation is permanently removed. Nothing in anyone's own account is deleted. Type the workspace name to confirm. | Tous les membres perdent l’accès, et chaque partage, adhésion et invitation en attente est supprimé définitivement. Rien n’est supprimé dans le compte personnel de quiconque. Saisissez le nom de l’espace pour confirmer. | `WorkspaceDetail.tsx` |  |
 | `wsMgmt.deleteConfirm` | Delete permanently | Supprimer définitivement | `WorkspaceDetail.tsx` |  |
 | `wsMgmt.deleteTitle` | Delete this workspace? | Supprimer cet espace ? | `WorkspaceDetail.tsx` |  |
-| `wsMgmt.deletedNotice` | Workspace deleted. | Espace supprimé. | composed |  |
+| `wsMgmt.deletedNotice` | Workspace deleted. | Espace supprimé. | `WorkspaceDetail.tsx` |  |
 | `wsMgmt.errConflict` | That cannot be done in the workspace's current state, for example while it is archived, or for the last owner. | Cela n’est pas possible dans l’état actuel de l’espace, par exemple tant qu’il est archivé, ou pour le dernier propriétaire. | `workspaceUi.ts` |  |
 | `wsMgmt.errForbidden` | Your role in this workspace does not allow that. | Votre rôle dans cet espace ne permet pas cela. | `workspaceUi.ts` |  |
 | `wsMgmt.errGeneric` | That did not work and nothing was changed. Please try again. | Cela n’a pas fonctionné et rien n’a été modifié. Veuillez réessayer. | `InviteAccept.tsx` +2 |  |
