@@ -1,6 +1,6 @@
 import { expect, test, type Page, type TestInfo } from "@playwright/test";
 
-import { WorkspaceDeletionDiagnostics } from "./fixtures/workspaceDeletionDiagnostics";
+import { expectSharingIllustration, WorkspaceDeletionDiagnostics } from "./fixtures/workspaceDeletionDiagnostics";
 import { BRAND_SLOGAN } from "../lib/brand";
 import { ACTIVE_CANDIDATE_LOCALES, APP_LOCALES, type AppLocale } from "../lib/i18n/locales";
 import { T, expectNoEnglishLeak, expectNoOverflow, installSweepMock } from "./fixtures/journey06b";
@@ -151,10 +151,10 @@ async function observeRealWorkspaceRouter(page: Page) {
     if (!new URL(route.request().url()).pathname.includes("/%5Bid%5D/") && !new URL(route.request().url()).pathname.includes("/[id]/")) return route.continue();
     const response = await route.fetch();
     const source = await response.text();
-    const pattern = /await\s+([\w$]+(?:\.[\w$]+)*)\.workspaces\.remove\(([\w$]+)\.id,([\w$]+)\.trim\(\)\),([\w$]+)\.push\("\/workspaces"\)/g;
+    const pattern = /(await\s+[\w$]+(?:\.[\w$]+)*\.workspaces\.remove\([\w$]+\.id,[\w$]+\.trim\(\)\)[^{}]{1,400}\("deleted"\);try\{)([\w$]+)\.push\("\/workspaces"\)/g;
     const matches = [...source.matchAll(pattern)];
     if (matches.length !== 1) throw new Error("Expected exactly one observable Workspace delete navigation");
-    const transformed = source.replace(pattern, (_match, api, workspace, typed, router) => `await ${api}.workspaces.remove(${workspace}.id,${typed}.trim()),(console.info("ask4mo_router_push_workspaces"),${router}.push("/workspaces"))`);
+    const transformed = source.replace(pattern, (_match, prefix, router) => `${prefix}(console.info("ask4mo_router_push_workspaces"),${router}.push("/workspaces"))`);
     await route.fulfill({ response, body: transformed });
   });
 }
@@ -163,11 +163,13 @@ async function observeRealWorkspaceRouter(page: Page) {
 async function workspaceJourney(page: Page, ui: string, testInfo: TestInfo) {
   const t = (k: string, v?: Record<string, string | number>) => T(ui, k, v);
   const f = freshWs();
-  if (ui === "nl" && process.env.ASK4MO_ROUTER_OBSERVE === "1") await observeRealWorkspaceRouter(page);
+  const enabled = ui === "nl" || ui === "es";
+  if (enabled && process.env.ASK4MO_ROUTER_OBSERVE === "1") await observeRealWorkspaceRouter(page);
   await installWorkspaceMock(page, f, ui);
   const storyLabel = `${t("wsMgmt.typeStory")} #5`;
 
   await page.goto("/workspaces");
+  await expectSharingIllustration(page, t("workspaces.sharingIllustrationAlt"));
   await page.getByLabel(t("workspaces.namePlaceholder")).fill("Team Alpha");
   await page.getByRole("button", { name: t("workspaces.create") }).click();
   await page.getByRole("link", { name: `${t("wsMgmt.openAction")}: Team Alpha` }).click();
@@ -242,26 +244,65 @@ async function workspaceJourney(page: Page, ui: string, testInfo: TestInfo) {
   await page.goto("/workspaces/7");
   await page.getByRole("button", { name: t("wsMgmt.deleteAction") }).click();
   const del = page.getByRole("alertdialog");
+  const deletions = () => f.calls.filter(call => call === "POST /workspaces/7/delete").length;
+  await expect(del.getByRole("button", { name: t("common.cancel") })).toBeFocused();
   await del.getByLabel(t("wsMgmt.confirmNameLabel")).fill("wrong name");
   await del.getByRole("button", { name: t("wsMgmt.deleteConfirm") }).click();
-  expect(f.ws).not.toBeNull();                                                                // refused client side, nothing sent
+  await expect(del.getByRole("alert")).toHaveText(t("wsMgmt.errValidation"));
+  expect(deletions()).toBe(0);
+  expect(f.ws).not.toBeNull();
   await del.getByLabel(t("wsMgmt.confirmNameLabel")).fill("Team Alpha");
   const diag = new WorkspaceDeletionDiagnostics();
-  const enabled = ui === "nl";
+  let reenabled = false;
+  let pageErrors = 0;
+  page.on("pageerror", () => {
+    pageErrors++;
+    if (enabled) diag.record("page_error");
+  });
   const markUrl = () => { const path = new URL(page.url()).pathname; diag.record(path === "/workspaces" ? "url_list" : path === "/workspaces/7" ? "url_detail" : "url_other"); };
   if (enabled) {
     diag.record((await del.getByLabel(t("wsMgmt.confirmNameLabel")).inputValue()).trim() === f.ws?.name ? "confirm_matches" : "confirm_mismatch");
     page.on("request", req => { const path = new URL(req.url()).pathname; if (path === "/api/v1/workspaces/7/delete" && req.method() === "POST") diag.record("delete_request"); else if (path === "/workspaces" && req.headers()["rsc"] === "1") diag.record("route_data_request"); });
     page.on("response", res => { const path = new URL(res.url()).pathname; if (path === "/api/v1/workspaces/7/delete" && res.request().method() === "POST") diag.record(res.status() === 200 && f.ws === null ? "delete_200_fake_absent" : "delete_other"); else if (path === "/workspaces" && res.request().headers()["rsc"] === "1") diag.record(res.status() === 200 ? "route_data_200" : "route_data_other"); });
     page.on("framenavigated", frame => { if (frame === page.mainFrame()) markUrl(); });
-    page.on("console", msg => { if (msg.type() === "info" && msg.text() === "ask4mo_router_push_workspaces") diag.record("router_push_invoked"); if (msg.type() === "error") diag.record(/^Failed to load resource: the server responded with a status of [1-5]\d{2}/.test(msg.text()) ? "console_http_error" : "console_other"); });
-    page.on("pageerror", () => diag.record("page_error"));
+    page.on("requestfinished", req => {
+      const path = new URL(req.url()).pathname;
+      if (path === "/api/v1/workspaces/7/delete" && req.method() === "POST") diag.record("delete_finished");
+      if (path === "/workspaces" && req.headers()["rsc"] === "1") diag.record("route_data_finished");
+    });
+    page.on("console", msg => {
+      if (msg.type() === "error") diag.record(/^Failed to load resource: the server responded with a status of [1-5]\d{2}/.test(msg.text()) ? "console_http_error" : "console_other");
+      if (msg.type() === "info" && msg.text() === "ask4mo_router_push_workspaces") diag.record("router_push_invoked");
+      if (msg.type() === "info" && msg.text() === "ask4mo_confirm_reenabled") {
+        reenabled = true;
+        diag.record("confirm_reenabled");
+      }
+    });
+    // Observe the actual button without changing the app or delaying route requests.
+    await del.getByRole("button", { name: t("wsMgmt.deleteConfirm") }).evaluate(button => {
+      const observer = new MutationObserver(records => {
+        if (button.isConnected && records.some(record => record.oldValue === "true") && button.getAttribute("aria-busy") === "false") {
+          observer.disconnect();
+          console.info("ask4mo_confirm_reenabled");
+        }
+      });
+      observer.observe(button, { attributes: true, attributeFilter: ["aria-busy"], attributeOldValue: true });
+    });
     markUrl();
   }
   try {
     await del.getByRole("button", { name: t("wsMgmt.deleteConfirm") }).click();
     await expect(page).toHaveURL(/\/workspaces$/);
-    if (enabled) diag.record("assertion_passed");
+    await expect(page.getByText(t("workspaces.emptyWorkspaces"))).toBeVisible();
+    await expectSharingIllustration(page, t("workspaces.sharingIllustrationAlt"));
+    if (enabled) diag.record("list_rendered");
+    expect(f.ws).toBeNull();
+    expect(deletions()).toBe(1);
+    expect(pageErrors).toBe(0);
+    if (enabled) {
+      expect(reenabled).toBe(false);
+      diag.record("assertion_passed");
+    }
   } catch (error) {
     if (enabled) diag.record("assertion_failed");
     throw error;
@@ -275,8 +316,6 @@ async function workspaceJourney(page: Page, ui: string, testInfo: TestInfo) {
       await testInfo.attach("workspace-deletion-diagnostics", { body: evidence, contentType: "application/json" });
     }
   }
-  await expect(page.getByText(t("workspaces.emptyWorkspaces"))).toBeVisible();
-  expect(f.ws).toBeNull();
 }
 
 // ───────────────────────────── one run per language ─────────────────────────────
@@ -485,6 +524,34 @@ for (const ui of LOCALES) {
 }
 
 
+test("Spanish Workspace deletion: server refusal preserves confirmation and Escape cancels", async ({ page }) => {
+  const ui = "es", t = (k: string) => T(ui, k);
+  const f = freshWs();
+  f.ws = { id: 7, name: "Team Alpha", status: "active", owner: "A" };
+  f.members = [{ who: "A", role: "workspace_owner" }];
+  await installWorkspaceMock(page, f, ui);
+  let attempts = 0;
+  await page.route("**/api/v1/workspaces/7/delete", async route => {
+    attempts++;
+    await route.fulfill({ status: 409, json: { error: { code: "conflict", message: "conflict" } } });
+  });
+  await page.goto("/workspaces/7");
+  const opener = page.getByRole("button", { name: t("wsMgmt.deleteAction") });
+  await opener.click();
+  const dialog = page.getByRole("alertdialog");
+  await dialog.getByLabel(t("wsMgmt.confirmNameLabel")).fill("Team Alpha");
+  const confirm = dialog.getByRole("button", { name: t("wsMgmt.deleteConfirm") });
+  await confirm.click();
+  await expect(dialog.getByRole("alert")).toHaveText(t("wsMgmt.errConflict"));
+  await expect(confirm).toBeEnabled();
+  expect(await dialog.evaluate(el => el.contains(document.activeElement))).toBe(true);
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  await expect(opener).toBeFocused();
+  expect(attempts).toBe(1);
+  expect(f.ws).not.toBeNull();
+});
+
 test("router minimal: synthetic Workspace delete using real Next router", async ({ page }, testInfo) => {
   test.skip(process.env.ASK4MO_ROUTER_OBSERVE !== "1", "requires isolated router observation build");
   const ui = "nl", t = (k: string) => T(ui, k);
@@ -510,6 +577,7 @@ test("router minimal: synthetic Workspace delete using real Next router", async 
     await dialog.getByRole("button", { name: t("wsMgmt.deleteConfirm") }).click();
     expect((await response).status()).toBe(200);
     await expect(page).toHaveURL(/\/workspaces$/);
+    await expectSharingIllustration(page, t("workspaces.sharingIllustrationAlt"));
     diag.record("assertion_passed");
     expect(f.ws).toBeNull();
     expect(diag.snapshot().events.some(e => e.event === "router_push_invoked")).toBe(true);

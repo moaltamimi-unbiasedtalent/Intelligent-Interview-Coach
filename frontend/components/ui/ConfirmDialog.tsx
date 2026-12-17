@@ -1,6 +1,6 @@
 "use client";
 
-import type { ReactNode } from "react";
+import type { ReactNode, RefObject } from "react";
 import { useT } from "@/components/i18n/I18nProvider";
 import { ConfirmDialogBase } from "./ConfirmDialogBase";
 
@@ -19,6 +19,7 @@ export function ConfirmDialog({
   onConfirm: () => void;
   onCancel: () => void;
   testId?: string;
+  restoreFocusFallback?: RefObject<HTMLElement | null>;
 }) {
   const t = useT();
   return <ConfirmDialogBase {...props} cancelLabel={cancelLabel ?? t("common.cancel")} busyLabel={t("dataPrivacy.working")} />;
