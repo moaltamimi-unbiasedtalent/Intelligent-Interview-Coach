@@ -255,7 +255,7 @@ Appears in: `components/stories/StoryShare.tsx`, `components/workspaces/InviteAc
 | `wsMgmt.deleteBody` | All members lose access, and every share, membership and pending invitation is permanently removed. Nothing in anyone's own account is deleted. Type the workspace name to confirm. | `WorkspaceDetail.tsx` |
 | `wsMgmt.deleteConfirm` | Delete permanently | `WorkspaceDetail.tsx` |
 | `wsMgmt.deleteTitle` | Delete this workspace? | `WorkspaceDetail.tsx` |
-| `wsMgmt.deletedNotice` | Workspace deleted. | composed |
+| `wsMgmt.deletedNotice` | Workspace deleted. | `WorkspaceDetail.tsx` |
 | `wsMgmt.errConflict` | That cannot be done in the workspace's current state, for example while it is archived, or for the last owner. | `workspaceUi.ts` |
 | `wsMgmt.errForbidden` | Your role in this workspace does not allow that. | `workspaceUi.ts` |
 | `wsMgmt.errGeneric` | That did not work and nothing was changed. Please try again. | `InviteAccept.tsx` +2 |

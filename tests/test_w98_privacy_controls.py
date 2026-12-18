@@ -307,3 +307,230 @@ def test_deletion_evaluator_exercises_real_ownership_and_mutation(fault, monkeyp
     elif fault == "refuse_owner":
         monkeypatch.setattr(history_deletion, "delete_completed_interview", lambda **kwargs: False)
     assert evaluator.delete_routes_owner_scoped() is (fault is None)
+
+
+_DIALOG = ROOT / "frontend/components/ui/ConfirmDialogBase.tsx"
+_INITIAL = "(busyRef.current ? panel : cancelRef.current)?.focus();"
+_RECOVERY = "(busy ? panel : cancelRef.current)?.focus();"
+
+
+def test_dialog_focus_contract_reviewed_and_reformatted():
+    from scripts.eval_privacy_controls import destructive_default_focus_is_cancel
+
+    source = _DIALOG.read_text(encoding="utf-8")
+    assert destructive_default_focus_is_cancel(source)
+    formatted = source.replace(_INITIAL, "(busyRef.current\n ? panel /* busy */ : cancelRef.current ) ?.focus( );")
+    formatted = formatted.replace('\n        role="alertdialog"', "\n        role = 'alertdialog'")
+    assert formatted != source and destructive_default_focus_is_cancel(formatted)
+
+
+@pytest.mark.parametrize("replacement", [
+    "confirmRef.current?.focus();",
+    "(busyRef.current ? cancelRef.current : panel)?.focus();",
+    "",
+    "/* " + _INITIAL + " */",
+    "// " + _INITIAL,
+    'const example = "' + _INITIAL + '";',
+    "(busyRef.current ? null : cancelRef.current)?.focus();",
+    "cancelRef.current?.focus();",
+    "if (false) " + _INITIAL,
+    _INITIAL + " confirmRef.current?.focus();",
+], ids=["destructive", "reversed", "absent", "block-comment", "line-comment", "string",
+        "null-busy", "disabled-busy", "unreachable", "overridden"])
+def test_dialog_requires_real_opening_focus(replacement):
+    from scripts.eval_privacy_controls import destructive_default_focus_is_cancel
+
+    # Change only the opening statement. Keep the matching containment call and
+    # the separate busy/refusal effect intact so neither can mask a regression.
+    before, opening, after = _DIALOG.read_text(encoding="utf-8").rpartition(_INITIAL)
+    assert opening and _INITIAL in before and _RECOVERY in after
+    assert not destructive_default_focus_is_cancel(before + replacement + after)
+
+
+def test_dialog_later_recovery_alone_cannot_prove_opening():
+    from scripts.eval_privacy_controls import destructive_default_focus_is_cancel
+
+    source = _DIALOG.read_text(encoding="utf-8")
+    mutated = source.replace(_INITIAL, "").replace(_RECOVERY, _INITIAL)
+    assert mutated.count(_INITIAL) == 1
+    assert not destructive_default_focus_is_cancel(mutated)
+
+
+def test_dialog_rejects_cancel_ref_moved_to_confirmation():
+    from scripts.eval_privacy_controls import destructive_default_focus_is_cancel
+
+    source = _DIALOG.read_text(encoding="utf-8")
+    mutated = source.replace("ref={cancelRef}", "").replace("onClick={onConfirm}", "ref={cancelRef} onClick={onConfirm}")
+    assert mutated != source and mutated.count("ref={cancelRef}") == 1
+    assert not destructive_default_focus_is_cancel(mutated)
+
+
+@pytest.mark.parametrize(("original", "replacement"), [
+    ('\n        role="alertdialog"', '\n        role="dialog"'),
+    ('tabIndex={-1}', 'tabIndex={-1} hidden'),
+    ('ref={cancelRef}', 'ref={cancelRef} inert'),
+    ('aria-modal="true"', ''),
+    ('aria-labelledby={titleId}', ''),
+    ('aria-describedby={descId}', ''),
+    ('tabIndex={-1}', ''),
+    ('busyRef.current = busy;', 'busyRef.current = false;'),
+    ('disabled={busy}', 'disabled={false}'),
+    ('onClick={onCancel}', 'onClick={onConfirm}'),
+    ('onClick={onConfirm}', 'autoFocus onClick={onConfirm}'),
+    ('onKeyDown={onKeyDown}', ''),
+    ('if (!busyRef.current) onCancel();', 'onCancel();'),
+    ('document.addEventListener("focusin", keepInside);', ''),
+    (_RECOVERY, ''),
+    (_RECOVERY, '(busy ? cancelRef.current : panel)?.focus();'),
+    ('role="alert"', ''),
+])
+def test_dialog_requires_accessible_containment_and_refusal(original, replacement):
+    from scripts.eval_privacy_controls import destructive_default_focus_is_cancel
+
+    source = _DIALOG.read_text(encoding="utf-8")
+    assert original in source
+    assert not destructive_default_focus_is_cancel(source.replace(original, replacement))
+
+
+_LISTENER = 'document.addEventListener("focusin", keepInside);'
+_ESCAPE = 'if (e.key === "Escape")'
+_WRAP = "if (!next || namedRadio(active) || namedRadio(next))"
+_BINDINGS = "  onConfirm,\n  onCancel,"
+
+
+def test_dialog_export_cannot_delegate_the_contract_to_an_unused_sibling():
+    from scripts.eval_privacy_controls import destructive_default_focus_is_cancel
+
+    source = _DIALOG.read_text(encoding="utf-8")
+    binding = "export function ConfirmDialogBase("
+    signature = source.split(binding, 1)[1].split("}) {", 1)[0] + "}) {"
+    fake = binding + signature + "\n  return <button onClick={onConfirm}>Confirm</button>;\n}\nfunction UnusedDialog("
+    assert not destructive_default_focus_is_cancel(source.replace(binding, fake, 1))
+
+
+def test_dialog_cancel_must_render_when_idle():
+    from scripts.eval_privacy_controls import destructive_default_focus_is_cancel
+
+    source = _DIALOG.read_text(encoding="utf-8")
+    mutated = source.replace("<button", "{busy && <button", 1).replace("</button>", "</button>}", 1)
+    assert not destructive_default_focus_is_cancel(mutated)
+
+
+@pytest.mark.parametrize(("original", "replacement"), [
+    (_LISTENER, _LISTENER + ' restore(panel.querySelector("button:last-child"));'),
+    (_BINDINGS, "  onConfirm: onCancel,\n  onCancel: onConfirm,"),
+    ("aria-busy={busy}", "aria-busy={busy} {...(busy ? {disabled: false} : {})}"),
+    ('className="fixed', 'hidden className="fixed'),
+    (_ESCAPE, 'if (busy && e.key === "Escape") onCancel();\n    ' + _ESCAPE),
+    (_ESCAPE, "if (busy) return;\n    " + _ESCAPE),
+    (_WRAP, "if (false)"),
+    ("if (!open) return null;", "if (!open || error) return null;"),
+    ("{title}", "{null}"),
+    ("{children}", "{null}"),
+    # Independent variations exercise the contract at other execution points.
+    (_LISTENER, _LISTENER + " restore(eligibleControls(panel).at(-1));"),
+    ("const titleId =", "onCancel = onConfirm;\n  const titleId ="),
+    ("disabled={busy}", "disabled={busy} disabled={false}"),
+    ("if (!open) return null;", "if (!open || !busy) return null;"),
+    ("onKeyDown={onKeyDown}", "onKeyDown={busy ? undefined : onKeyDown}"),
+    ("{error ? (", "{false ? ("),
+    ("{error}", "{null}"),
+    ("{title}", '{""}'),
+    ("{children}", "{/* description */}"),
+    ("document.removeEventListener", "if (false) document.removeEventListener"),
+    ("member.checked", "!member.checked"),
+    ("?? panel).focus()", "?? cancelRef.current).focus()"),
+    ("}, [open]);", "}, []);"),
+    ('className="fixed', 'className="invisible fixed'),
+    ("return (\n    <div", "return\n    (\n    <div"),
+    ("return (\n    <div", "return /*\n*/ (\n    <div"),
+    ("{title}", "/*<button onClick={onConfirm}>unexpected</button>*/{title}"),
+    (_INITIAL, "void `" + _INITIAL + "`;"),
+], ids=[
+    "helper", "swapped-props", "busy-spread", "ancestor", "busy-escape", "busy-tab", "dead-wrap",
+    "closed-refusal", "null-title", "null-description", "last-eligible", "rebound-callback",
+    "duplicate-disabled", "no-idle-dialog", "conditional-handler", "dead-alert", "empty-alert",
+    "empty-title", "comment-description", "dead-cleanup", "wrong-radio", "no-panel-fallback",
+    "stale-effect", "invisible", "return-asi", "comment-asi", "jsx-text-is-live", "template",
+])
+def test_dialog_rejects_unsafe_control_flow_and_rendering(original, replacement):
+    from scripts.eval_privacy_controls import _dialog_failure, destructive_default_focus_is_cancel
+
+    source = _DIALOG.read_text(encoding="utf-8")
+    assert original in source
+    mutated = source.replace(original, replacement, 1)
+    assert _dialog_failure(mutated)
+    assert not destructive_default_focus_is_cancel(mutated)
+
+
+@pytest.mark.parametrize(("original", "replacement"), [
+    ("const titleId = useId();", "const /* title */ titleId  =\n useId( );"),
+    ("ref={cancelRef}", "ref = {\n cancelRef\n }"),
+    ('role="alertdialog"', "role='alertdialog'"),
+    ("const titleId = useId();", "const titleId = useId()"),
+    ('id={titleId} className="text-lg font-semibold text-foreground"',
+     'className="text-lg font-semibold text-foreground" id={titleId}'),
+    ("onClick={onCancel}\n            disabled={busy}", "disabled={busy} onClick={onCancel}"),
+    ('e.key === "Escape"', "e.key === 'Escape'"),
+    (_LISTENER, _LISTENER.rstrip(";")),
+])
+def test_dialog_allows_equivalent_presentation(original, replacement):
+    from scripts.eval_privacy_controls import destructive_default_focus_is_cancel
+
+    source = _DIALOG.read_text(encoding="utf-8")
+    assert original in source
+    assert destructive_default_focus_is_cancel(source.replace(original, replacement, 1))
+
+
+@pytest.mark.parametrize(("before", "after"), [
+    ("min-h-[44px] rounded border-2", "fixed inset-0 z-modal w-full min-h-[44px] rounded border-2"),
+    ("border-2 border-danger", "border-danger z-modal inset-0 border-2 fixed"),
+    ("border-border-strong", "border-border-strong pointer-events-none"),
+    ("border-border-strong", "border-border-strong disabled:opacity-50"),
+    ("mt-5 flex flex-col-reverse", "mt-5 flex flex-col-reverse fixed"),
+    ("sm:flex-row sm:justify-end", "sm:justify-end"),
+    ("fixed inset-0 z-modal", "fixed z-modal"),
+    ("overflow-y-auto rounded-lg", "overflow-hidden rounded-lg"),
+    ("text-lg font-semibold", "text-lg font-semibold w-full"),
+    ("space-y-3 text-sm", "space-y-3 text-sm z-modal"),
+    ("rounded border border-danger", "rounded border border-danger inset-0"),
+    ("px-4 text-sm font-semibold", "px-4\u00a0text-sm font-semibold"),
+    ('aria-busy={busy}', 'aria-busy={busy} className="fixed"'),
+    ('aria-busy={busy}', 'aria-busy={busy} style={{ position: "fixed" }}'),
+    ('aria-busy={busy}', 'aria-busy={busy} {...extraProps}'),
+    ('className="text-lg font-semibold text-foreground"', 'className={headingClasses}'),
+    ('onClick={onCancel}', 'onClick={(onConfirm)}'),
+    ('onClick={onCancel}', 'onClick={(onCancel, onConfirm)}'),
+    ('{title}', '{/* heading */}{null}'),
+    ('{title}', '{/* heading */}<button onClick={onConfirm}>Cancel</button>{title}'),
+    ('{title}', '{}{title}'),
+    ('return (\n    <div', 'return /*\u2028*/ (\n    <div'),
+], ids=[
+    "confirm-overlay", "reordered-overlay", "cancel-interception", "duplicate-class",
+    "displaced-actions", "responsive-removal", "backdrop-gap", "panel-clipping",
+    "title-transfer", "description-transfer", "alert-transfer", "nonbreaking-space",
+    "duplicate-className", "style", "spread", "dynamic", "parenthesized-confirm",
+    "comma-callback", "comment-null", "comment-live-child", "empty-expression", "return-asi",
+])
+def test_dialog_rejects_unreviewed_layout_or_overrides(before, after):
+    from scripts.eval_privacy_controls import destructive_default_focus_is_cancel
+
+    source = _DIALOG.read_text(encoding="utf-8")
+    assert before in source
+    assert not destructive_default_focus_is_cancel(source.replace(before, after, 1))
+
+
+@pytest.mark.parametrize(("before", "after"), [
+    ("min-h-[44px] rounded border-2", "border-2\t rounded  min-h-[44px]"),
+    ("fixed inset-0 z-modal", " z-modal\n  fixed inset-0"),
+    ("{title}", "{/* heading */}{title}"),
+    ("onClick={onCancel}", "onClick={(onCancel)}"),
+    ("};\n    (busyRef.current", "}\n    (busyRef.current"),
+    ("</div>\n  );\n}", "</div>\n  );\n}\n// end"),
+])
+def test_dialog_preserves_equivalent_layout_and_syntax(before, after):
+    from scripts.eval_privacy_controls import destructive_default_focus_is_cancel
+
+    source = _DIALOG.read_text(encoding="utf-8")
+    assert before in source
+    assert destructive_default_focus_is_cancel(source.replace(before, after, 1))
