@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-import { expectSharingIllustration } from "./fixtures/workspaceDeletionDiagnostics";
+import { expectSharingIllustration, observeDeletionNavigation } from "./fixtures/workspaceDeletionDiagnostics";
 import { T } from "./fixtures/journey06b";
 import { freshWs, installWorkspaceMock } from "./fixtures/journey06bMocks";
 
@@ -24,6 +24,8 @@ for (const mode of ["prefetch", "fresh"] as const) {
     const f = owner();
     const events: string[] = [];
     const list = latch(), held = latch(), late = latch(), refresh = latch();
+    let primary: unknown;
+    let navigation: Awaited<ReturnType<typeof observeDeletionNavigation>> | undefined;
     let posts = 0, successes = 0, flights = 0, errors = 0;
     page.on("pageerror", () => errors++);
     page.on("request", r => {
@@ -53,6 +55,12 @@ for (const mode of ["prefetch", "fresh"] as const) {
       });
     }
     await installWorkspaceMock(page, f, "es");
+    const deleting = latch(), finishDelete = latch();
+    await page.route(url => url.pathname === detail + "/delete", async route => {
+      deleting.release();
+      await finishDelete.wait;
+      await route.fallback();
+    });
     await page.route(url => url.pathname === "/workspaces", async route => {
       if (route.request().headers().rsc !== "1") return route.continue();
       const response = await route.fetch({ maxRedirects: 0, maxRetries: 0, timeout: 8500 });
@@ -88,10 +96,21 @@ for (const mode of ["prefetch", "fresh"] as const) {
       await expect(dialog.getByRole("alert")).toHaveText(t("wsMgmt.errValidation"));
       expect(posts).toBe(0);
       await input.fill("Team Alpha");
+      navigation = await observeDeletionNavigation(page);
       const success = page.waitForResponse(r => new URL(r.url()).pathname === detail + "/delete" && r.status() === 200);
       await confirm.press("Enter");
+      // Repeat while the dialog owns focus. After success, Enter activates the list link.
+      await deleting.wait;
+      await expect(dialog.locator('button[aria-busy="true"]')).toBeDisabled();
+      expect(await dialog.evaluate(el => el.contains(document.activeElement))).toBe(true);
       await page.keyboard.press("Enter");
+      expect(posts).toBe(1);
+      expect(successes).toBe(0);
+      finishDelete.release();
       await success;
+      // A blocked push may never issue a fresh flight. Check at retirement first.
+      await expect(page.getByText(t("wsMgmt.deletedNotice"), { exact: true })).toBeVisible();
+      await navigation.verify();
       await held.wait;
       expect(events).toEqual(mode === "prefetch" ? ["flight", "held", "post", "deleted"] : ["post", "deleted", "flight", "held"]);
       const retired = async () => {
@@ -117,11 +136,17 @@ for (const mode of ["prefetch", "fresh"] as const) {
         document.activeElement === document.body ? "body" : "other");
       console.log("proof " + JSON.stringify({ mode, heldFocus, posts, successes }));
       expect(heldFocus).toBe("link");
+      const counts = await navigation.verify();
+      // Recheck after the asynchronous focus and transition observations, immediately before release.
+      expect(flights).toBe(1);
+      console.log("navigation " + JSON.stringify({ mode, ...counts, flights }));
       events.push("release");
       list.release();
       await expect(page).toHaveURL(/\/workspaces$/);
       await expect(page.getByText(t("workspaces.emptyWorkspaces"))).toBeVisible();
       events.push("list_rendered");
+      await navigation.verify();
+      await navigation.dispose();
       await expectSharingIllustration(page, t("workspaces.sharingIllustrationAlt"));
       await expect(fallback).toHaveCount(0);
       const field = page.getByLabel(t("workspaces.namePlaceholder"));
@@ -138,10 +163,18 @@ for (const mode of ["prefetch", "fresh"] as const) {
       expect(posts).toBe(1);
       expect(successes).toBe(1);
       expect(errors).toBe(0);
+    } catch (error) {
+      primary = error;
+      throw error;
     } finally {
+      finishDelete.release();
       late.release();
       list.release();
       console.log("ordering " + JSON.stringify({ mode, events: events.slice(0, 12), posts, successes, errors }));
+      try { await navigation?.dispose(); } catch (cleanup) {
+        if (primary === undefined) throw cleanup;
+        if (cleanup !== primary) throw new AggregateError([primary, cleanup], String(primary) + " / " + String(cleanup));
+      }
     }
   });
 }
