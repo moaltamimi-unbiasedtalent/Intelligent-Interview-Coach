@@ -1,3 +1,4 @@
+import type { PracticeAdmission, PracticeSnapshot, PracticeOperation } from "./types";
 import { readAgentStream, type AgentStreamCallbacks } from "./agentStream";
 import { config } from "../config";
 import { ApiError, apiErrorFromBody, parseRetryAfter, unreachableError } from "./errors";
@@ -378,6 +379,16 @@ export const api = {
   },
 
   interviews: {
+    discover: (opportunityId?: number | null, opts?: RequestOptions) =>
+      request<PracticeSnapshot>("GET", "/interviews/creation-attempts" +
+        (opportunityId == null ? "" : "?opportunity_id=" + opportunityId), { signal: opts?.signal }),
+    admit: (body: PracticeAdmission, opts?: RequestOptions) =>
+      request<PracticeOperation>("POST", "/interviews/creation-attempts", { body, signal: opts?.signal }),
+    checkAttempt: (id: string, opts?: RequestOptions) =>
+      request<PracticeOperation>("GET", "/interviews/creation-attempts/" + encodeURIComponent(id), { signal: opts?.signal }),
+    retireAttempt: (id: string, version: number, opts?: RequestOptions) =>
+      request<PracticeOperation>("POST", "/interviews/creation-attempts/" + encodeURIComponent(id) + "/retire",
+        { body: { version }, signal: opts?.signal }),
     // `idempotencyKey` (e.g. an agent handoff's run id) makes creation safe to retry:
     // the same key returns the same session without re-running generation.
     create: (body: CreateInterviewRequest, opts?: RequestOptions & { idempotencyKey?: string }) =>

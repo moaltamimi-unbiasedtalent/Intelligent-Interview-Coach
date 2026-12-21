@@ -29,6 +29,7 @@ from src.persistence import Base
 # Reference columns that carry a user id WITHOUT a foreign key (kept as plain integers by design: an index or an operator log must outlive the account row
 # long enough to be purged). Each is classified here; a new one must be added to this tuple or to NOT_USER_REFERENCES (enforced by a test).
 NON_FK_USER_REFERENCES: Final[tuple[tuple[str, str, str], ...]] = (
+    ("practice_create_attempts", "open_owner", "erase"),     # the open slot mirrors user_id and is erased with the attempt
     ("preparation_runs", "owner_user_id", "erase"),            # the ownership index row is removed after the checkpoint purge succeeded
     ("privacy_requests", "subject_user_id", "clear"),          # cleared (NULL) with the account link
     ("compensation_import_batches", "actor_user_id", "clear"), # an operator's id on a knowledge import batch (no candidate content)

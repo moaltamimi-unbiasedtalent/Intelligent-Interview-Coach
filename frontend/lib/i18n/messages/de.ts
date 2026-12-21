@@ -217,6 +217,8 @@ const de: Catalog = {
       "Die Oberfläche von Ask4Mo ist auf Englisch, Deutsch, Französisch, Spanisch, Italienisch, Portugiesisch, Niederländisch und Russisch verfügbar. Oberflächensprache, Mos Gesprächssprache und die Diktiersprache werden getrennt in den Einstellungen festgelegt. Eine Sprachänderung ändert niemals die Arbeitsmarkt-Region Ihrer Belege.",
   },
   practice: {
+    checkAgain: "Erneut versuchen",
+    startAnother: "Interview starten",
     title: "Ein Interview üben",
     yourAnswer: "Ihre Antwort",
     submitAnswer: "Antwort senden",

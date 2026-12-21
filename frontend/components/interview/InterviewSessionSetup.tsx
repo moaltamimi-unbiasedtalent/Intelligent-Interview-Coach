@@ -1,6 +1,10 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { PracticeAttemptRecovery, hasPrevious } from "@/components/interview/PracticeAttemptRecovery";
+import Link from "next/link";
+
+import { practiceErrorKey, usePracticeAttempt } from "@/lib/practiceAttempt";
+import { useEffect, useState } from "react";
 
 import { api } from "@/lib/api/client";
 import { ApiError, stateKeyForError } from "@/lib/api/errors";
@@ -29,6 +33,14 @@ export function InterviewSessionSetup({ onCreated, opportunityId = null }: {
   onCreated: (sessionId: string) => void;
   opportunityId?: number | null;
 }) {
+  const auth = useAuthOptional();
+  return <Setup key={`${auth?.account?.user_id}:${opportunityId}`} opportunityId={opportunityId} onCreated={onCreated} />;
+}
+
+function Setup({ onCreated, opportunityId }: {
+  onCreated: (sessionId: string) => void;
+  opportunityId: number | null;
+}) {
   const { t } = useI18n();
   const account = useAuthOptional()?.account;
   const [role, setRole] = useState("");
@@ -37,9 +49,7 @@ export function InterviewSessionSetup({ onCreated, opportunityId = null }: {
   const [count, setCount] = useState(5);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  // 04D: ONE idempotency key per setup attempt-series. A failed start (provider down) leaves nothing started; pressing Start again re-sends the SAME key, so the server resumes that one
-  // setup instead of creating a second interview. The browser never retries a create on its own (POSTs are never auto-retried).
-  const attemptKey = useRef<string>("practice-setup:" + newAttemptId());
+  const create = usePracticeAttempt("practice", opportunityId);
   // Wave 4 governed context + language.
   const [jdDocId, setJdDocId] = useState<number | null>(null);
   const [useEvidence, setUseEvidence] = useState(false);
@@ -103,7 +113,7 @@ export function InterviewSessionSetup({ onCreated, opportunityId = null }: {
     setBusy(true);
     setError(null);
     try {
-      const state = await api.interviews.create({
+      const state = await create({
         configuration: {
           target_role: role.trim(),
           industry_or_sector: industry.trim(),
@@ -118,12 +128,10 @@ export function InterviewSessionSetup({ onCreated, opportunityId = null }: {
         },
         // Owner-scoped organising link (P10B Wave 6); server verifies ownership.
         ...(opportunityId != null ? { opportunity_id: opportunityId } : {}),
-      }, { idempotencyKey: attemptKey.current });
+      });
       onCreated(state.session_id);
     } catch (e) {
-      const err = e as ApiError;
-      // 04D: an accurate, localized cause for the two AI failure kinds ("not configured" vs "the service failed this time"); anything else keeps the existing message.
-      setError(err.kind === "aiNotConfigured" || err.kind === "aiUnavailable" ? t(stateKeyForError(err.kind)) : err.userMessage ?? t("practice.startError"));
+      setError(practiceErrorKey(e));
       setBusy(false);
     }
   }
@@ -133,6 +141,7 @@ export function InterviewSessionSetup({ onCreated, opportunityId = null }: {
       <CardBody>
         <h1 className="text-lg font-semibold">{t("practice.title")}</h1>
         <p className="mt-1 text-sm text-muted">{t("practice.setupSubtitle")}</p>
+      <PracticeAttemptRecovery recovery={create.recovery} />
         {savedNote ? (
           <p className="mt-2 rounded border border-border bg-surface-2 px-3 py-2 text-sm text-muted">
             {t("opportunity.savedNote")}
@@ -250,24 +259,20 @@ export function InterviewSessionSetup({ onCreated, opportunityId = null }: {
           </div>
         ) : null}
 
-        {error ? <p className="mt-3 text-sm text-danger" role="alert">{error}</p> : null}
+        {error ? <p className="mt-3 text-sm text-danger" role="alert">
+          {error === "support.contactCta" ? <Link prefetch={false} href="/support" className="underline">{t(error)}</Link>
+            : error === "opportunity.viewHistory" ? <Link prefetch={false} href="/history" className="underline">{t(error)}</Link>
+            : t(error)}
+        </p> : null}
 
         <div className="mt-5 flex justify-end">
           <Button onClick={submit} disabled={!canSubmit} aria-busy={busy}>
-            {busy ? t("practice.starting") : t("practice.start")}
+            {busy ? t("practice.starting") : hasPrevious(create.recovery) ? t("practice.startAnother") : t("practice.start")}
           </Button>
         </div>
       </CardBody>
     </Card>
   );
-}
-
-/** A random id for one setup attempt-series (crypto when available, otherwise a time-and-random fallback; it only has to be unique per browser tab). */
-function newAttemptId(): string {
-  try {
-    if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") return crypto.randomUUID();
-  } catch { /* fall through */ }
-  return Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 12);
 }
 
 function Labeled({ label, children }: { label: string; children: React.ReactNode }) {

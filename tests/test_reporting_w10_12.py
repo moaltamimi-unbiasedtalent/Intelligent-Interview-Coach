@@ -402,7 +402,8 @@ def test_practice_session_store_records_each_canonical_usage_once(env):
     from src.interview.session_repository import DurableInterviewSessionStore
     uid = users(env, 1)[0]
     store = DurableInterviewSessionStore(sf(env))
-    sid = store.create(uid)
+    sid, created = store.allocate_creation(uid, "usage-facts", None, None)
+    assert created
     with store.mutate(sid, uid, operation="create") as session:
         session.record_usage(usage_record())
         session.record_usage(usage_record(source="calculated", reported=None, calc=0.002))

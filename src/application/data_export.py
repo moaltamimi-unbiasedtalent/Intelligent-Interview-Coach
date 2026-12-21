@@ -62,6 +62,11 @@ def _row(obj: Any, exclude: tuple[str, ...] = ()) -> dict[str, Any]:
 def build_candidate_export(*, user_id: int, session_factory, repo, account: Any) -> dict[str, Any]:
     """Assemble the caller's export. ``repo`` is the InterviewRepository (completed history)."""
     with session_factory() as s:
+        from src.persistence import PracticeCreateAttempt
+        practice_status = [{"state": state, "created_at": _jsonable(created)}
+                           for state, created in s.execute(select(
+                               PracticeCreateAttempt.state, PracticeCreateAttempt.created_at
+                           ).where(PracticeCreateAttempt.user_id == user_id))]
         def mine(model, order=None, col="user_id"):
             stmt = select(model).where(getattr(model, col) == user_id)
             if order is not None:
@@ -127,6 +132,7 @@ def build_candidate_export(*, user_id: int, session_factory, repo, account: Any)
     # W10.4: the candidate's own plan and subscription history (access assignments only: no payment data exists).
     from src.plans_repository import PlanRepository
 
+    data["practice_attempts"] = practice_status
     data["plan"] = PlanRepository(session_factory).subject_plan(user_id=user_id)
     # W10.3: the candidate-visible support conversation. Admin-only internal notes are NEVER exported here.
     from src.support_repository import SupportRepository

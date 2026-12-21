@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { api } from "@/lib/api/client";
 import { ApiError } from "@/lib/api/errors";
 import type {
@@ -30,7 +30,12 @@ function errText(e: unknown, fallback: string): string {
 }
 
 /** The four existing Career tools, connected to /api/v1/career/*. */
-export function PreparationTools({ onContext }: { onContext: (p: PrepContextPatch) => void }) {
+export function PreparationTools({ onContext, onWithdraw, revision, isCurrent }: {
+  onContext: (p: PrepContextPatch) => void;
+  onWithdraw: () => void;
+  revision: number;
+  isCurrent: (value: number) => boolean;
+}) {
   const t = useT();
   const [jd, setJd] = useState("");
   const [role, setRole] = useState<RoleRequirements | null>(null);
@@ -41,6 +46,17 @@ export function PreparationTools({ onContext }: { onContext: (p: PrepContextPatc
   const [plan, setPlan] = useState<PreparationPlan | null>(null);
   const [roleName, setRoleName] = useState("");
   const [questions, setQuestions] = useState<InterviewQuestionSet | null>(null);
+  const manualRole = useRef(false);
+  const editingTool = useRef(false);
+  useLayoutEffect(() => {
+    if (!editingTool.current) setJd("");
+    editingTool.current = false;
+    setRole(null);
+    setGaps(null);
+    setPlan(null);
+    setQuestions(null);
+    if (!manualRole.current) setRoleName("");
+  }, [revision]);
   const [busy, setBusy] = useState<string | null>(null);
   const [err, setErr] = useState<Record<string, string>>({});
 
@@ -67,7 +83,7 @@ export function PreparationTools({ onContext }: { onContext: (p: PrepContextPatc
           <Textarea
             id="tool-jd"
             value={jd}
-            onChange={(e) => setJd(e.target.value)}
+            onChange={(e) => { editingTool.current = true; onWithdraw(); setJd(e.target.value); }}
             placeholder={t("prepare.pasteJdPlaceholder")}
             className="min-h-[110px]"
           />
@@ -78,14 +94,18 @@ export function PreparationTools({ onContext }: { onContext: (p: PrepContextPatc
               onClick={() =>
                 run("role", async () => {
                   const res = await api.career.jobAnalysis({ job_description: jd });
+                  if (!isCurrent(revision)) return;
                   if (!res.ok || !res.result) throw new ApiError({ kind: "unavailable", status: null, code: res.error || "tool_error", message: res.error || "" });
+                  setGaps(null);
+                  setPlan(null);
                   setRole(res.result);
-                  setRoleName(res.result.role_title || "");
+                  if (!manualRole.current) setRoleName(res.result.role_title || "");
                   onContext({
                     targetRole: res.result.role_title || undefined,
                     seniority: res.result.seniority || undefined,
                     requiredSkills: res.result.required_skills || [],
-                    jobDescription: jd,
+                    jobDescription: jd.trim(),
+                    strengths: [], gaps: [], priorities: [],
                   });
                 })
               }
@@ -125,6 +145,7 @@ export function PreparationTools({ onContext }: { onContext: (p: PrepContextPatc
                 run("gaps", async () => {
                   if (!role) return;
                   const res = await api.career.gapAnalysis({ candidate_background: background, role_requirements: role });
+                  if (!isCurrent(revision)) return;
                   if (!res.ok || !res.result) throw new ApiError({ kind: "unavailable", status: null, code: res.error || "tool_error", message: res.error || "" });
                   setGaps(res.result);
                   onContext({
@@ -176,6 +197,7 @@ export function PreparationTools({ onContext }: { onContext: (p: PrepContextPatc
               onClick={() =>
                 run("plan", async () => {
                   const res = await api.career.preparationPlan({ priority_gaps: gaps!.priority_gaps, days_until_interview: days, hours_per_week: hours });
+                  if (!isCurrent(revision)) return;
                   if (!res.ok || !res.result) throw new ApiError({ kind: "unavailable", status: null, code: res.error || "tool_error", message: res.error || "" });
                   setPlan(res.result);
                 })
@@ -203,7 +225,7 @@ export function PreparationTools({ onContext }: { onContext: (p: PrepContextPatc
         <CardBody className="grid gap-3">
           <h3 className="text-base font-semibold">{t("prepare.tool4Title")}</h3>
           <label htmlFor="tool-role" className="sr-only">{t("prepare.role")}</label>
-          <Input id="tool-role" value={roleName} onChange={(e) => setRoleName(e.target.value)} placeholder={t("prepare.rolePlaceholder")} />
+          <Input id="tool-role" value={roleName} onChange={(e) => { manualRole.current = true; setRoleName(e.target.value); }} placeholder={t("prepare.rolePlaceholder")} />
           <div>
             <Button
               size="sm"
@@ -212,6 +234,7 @@ export function PreparationTools({ onContext }: { onContext: (p: PrepContextPatc
                 run("q", async () => {
                   const requirements = role ? [...(role.required_skills || []), ...(role.technologies || [])] : [];
                   const res = await api.career.questions({ role: roleName, requirements, focus: [] });
+                  if (!isCurrent(revision)) return;
                   if (!res.ok || !res.result) throw new ApiError({ kind: "unavailable", status: null, code: res.error || "tool_error", message: res.error || "" });
                   setQuestions(res.result);
                   onContext({ targetRole: roleName });

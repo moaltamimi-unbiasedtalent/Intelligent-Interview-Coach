@@ -132,9 +132,9 @@ def _question_json(qid: int = 1) -> str:
 def _client(store, provider, *, pricing=None):
     # The atomic-history fixture creates a minimal schema. Exercise the real
     # fail-closed admission and metering using their existing synthetic tables.
-    from src.persistence import AIOperationEvent, PlatformPauseState
-    for table in (PlatformPauseState.__table__, AIOperationEvent.__table__):
-        table.create(store._session_factory.kw["bind"], checkfirst=True)
+    from src.persistence import AIOperationEvent, AIUsageFact, PlatformPauseState, UsageQuotaReservation
+    for model in (PlatformPauseState, AIOperationEvent, UsageQuotaReservation, AIUsageFact):
+        model.__table__.create(store._session_factory.kw["bind"], checkfirst=True)
     svc = InterviewApplicationService(
         config=None, services=(InterviewService(provider, pricing or _pricing()),
                                _EvalStub(), _ReportStub(), provider))

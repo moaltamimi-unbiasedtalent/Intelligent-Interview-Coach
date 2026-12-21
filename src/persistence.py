@@ -1070,6 +1070,30 @@ class Opportunity(Base):
     user: Mapped[User] = relationship(back_populates="opportunities")
 
 
+class PracticeCreateAttempt(Base):
+    """Owner-scoped admission. No configuration, provider result or preparation text."""
+
+    __tablename__ = "practice_create_attempts"
+    __table_args__ = (
+        UniqueConstraint("user_id", "nonce_hash", name="uq_practice_admission"),
+        UniqueConstraint("open_owner", name="uq_practice_open"),
+        UniqueConstraint("session_id", name="uq_practice_runtime"),
+        CheckConstraint("open_owner IS NULL OR open_owner = user_id", name="ck_practice_owner"),
+    )
+    attempt_id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    open_owner: Mapped[int | None] = mapped_column(Integer)
+    nonce_hash: Mapped[str] = mapped_column(String(64))
+    binding: Mapped[str | None] = mapped_column(String(64))
+    origin: Mapped[str] = mapped_column(String(12))
+    opportunity_id: Mapped[int | None] = mapped_column(Integer)
+    session_id: Mapped[str | None] = mapped_column(String(64))
+    report_id: Mapped[int | None] = mapped_column(Integer)
+    state: Mapped[str] = mapped_column(String(16))
+    version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
 class InterviewSession(Base):
     """Durable IN-PROGRESS interview session state (Sprint 4 Phase 10).
 

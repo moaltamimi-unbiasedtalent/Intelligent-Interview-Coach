@@ -42,9 +42,22 @@ async function mockInterview(page: Page) {
     const json = (body: unknown, status = 200) =>
       route.fulfill({ status, contentType: "application/json", headers: { "x-request-id": "req_e2e" }, body: JSON.stringify(body) });
 
+    if (new URL(url).pathname.endsWith("/auth/me")) return json({
+      user_id: 1, email: "fixture@example.com", status: "active", display_name: null, providers: ["password"],
+      email_verified: true, auth_method: "session", platform_role: "user", tier: "basic", capabilities: [],
+      interface_locale: (await page.context().cookies()).find(c => c.name === "ask4mo_locale")?.value ?? "en",
+      conversation_language: "en", onboarding_completed: true, onboarding_step: 0,
+    });
     if (url.includes("/capabilities"))
       return json({ career_intelligence: true, interview_practice: true, knowledge_base: true, evaluation: true,
         live_interview_enabled: false, agentic_rag: true, agent_memory: true, human_in_the_loop: true, agent_coach_enabled: false });
+    if (new URL(route.request().url()).pathname.endsWith("/interviews/creation-attempts")) {
+      if (route.request().method() === "GET") return json({ attempts: [], blocked: false, revision: "a".repeat(64) });
+      if (route.request().method() === "POST") return json({
+        attempt_id: route.request().postDataJSON().request_id.split(":")[1], version: 1,
+        state: "ADMITTED", allowed_actions: ["CONTINUE"],
+      });
+    }
     if (url.endsWith("/interviews/options")) return json(OPTIONS);
 
     // create

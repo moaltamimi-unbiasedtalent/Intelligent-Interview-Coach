@@ -551,7 +551,8 @@ class _PostgresCheckpointPurger:
         return True
 
 
-def reapply_postgresql(ledger: Ledger, database_url: str, documents_dir: Path, *, execute: bool = False) -> Report:
+def reapply_postgresql(ledger: Ledger, database_url: str, documents_dir: Path, *,
+                       release_revision: str, execute: bool = False) -> Report:
     """Reuse the live deletion service, including official checkpoint deletion.
 
     Call only inside the qualified, isolated recovery hold. Personal usage facts
@@ -581,7 +582,8 @@ def reapply_postgresql(ledger: Ledger, database_url: str, documents_dir: Path, *
         rep.counts = {"ledger_accounts": len(ids), "accounts_present": len(present)}
         if not execute:
             return rep
-        svc = AccountDeletionService(sf, document_store=LocalDocumentStore(str(documents_dir)),
+        svc = AccountDeletionService(sf, recovery_revision=release_revision,
+                                     document_store=LocalDocumentStore(str(documents_dir)),
                                      agent_service=_PostgresCheckpointPurger(database_url), preparation_index=PreparationRunIndex(sf))
         erased = files = checkpoints = personal_usage = 0
         for uid in present:

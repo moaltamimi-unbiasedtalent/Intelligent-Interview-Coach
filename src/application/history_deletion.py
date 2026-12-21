@@ -14,7 +14,7 @@ from sqlalchemy.exc import OperationalError
 from src.application.errors import UnavailableServiceError
 from src.interview.session_repository import (
     OperationInProgressError, SessionConflictError, SessionNotFoundError,
-    SetupOutcomeUncertainError, begin_write_transaction,
+    SetupOutcomeUncertainError,
 )
 from src.persistence import AuditEvent, Interview, InterviewSession, ShareGrant
 
@@ -70,7 +70,8 @@ def delete_completed_interview(*, repo, store, sharing, audit, user_id: int, rep
             for model in (InterviewSession, Interview, ShareGrant, AuditEvent):
                 if db.get_bind(mapper=model) is not engine:
                     raise UnavailableServiceError("Coordinated deletion is unavailable for these stores.")
-            begin_write_transaction(db)
+            from src.interview.creation_attempt_repository import lock_owner, require_removable
+            lock_owner(db, user_id)
             row = (store.lock_for_history_deletion(db, source_id, user_id, expected)
                    if source_id is not None else None)
             current = repo.deletion_target_in_transaction(db, user_id, report_id, lock=True)
@@ -78,7 +79,12 @@ def delete_completed_interview(*, repo, store, sharing, audit, user_id: int, rep
                 return False
             if current.source_session_id != source_id:
                 raise SessionConflictError("This interview changed before deletion.")
+            require_removable(db, user_id, source_id, row, report_id=report_id)
             store.discard_in_transaction(db, row, user_id)
+            if source_id is not None:
+                from src.interview.creation_attempt_repository import retire_runtime
+                retire_runtime(db, user_id, source_id, history=True,
+                               legacy_key=row.idempotency_key if row is not None else None)
             repo.delete_interview_in_transaction(db, user_id, report_id)
             sharing.invalidate_in_transaction(db, owner_user_id=user_id, resource_id=str(report_id))
             audit_id = audit.record_interview_deletion_in_transaction(

@@ -192,7 +192,8 @@ def test_two_overlapping_mutations_second_conflicts(store_ctx):
 
 def test_lease_blocks_concurrent_provider_operation(store_ctx):
     store, _sf, alice, _bob, _ = store_ctx
-    sid = store.create(alice)
+    sid, created = store.allocate_creation(alice, "lease-test", None, None)
+    assert created
     store._claim_lease(sid, alice, "create")
     with pytest.raises(OperationInProgressError):
         store._claim_lease(sid, alice, "create")
@@ -200,7 +201,8 @@ def test_lease_blocks_concurrent_provider_operation(store_ctx):
 
 def test_stale_lease_is_reclaimable(store_ctx):
     store, sf, alice, _bob, url = store_ctx
-    sid = store.create(alice)
+    sid, created = store.allocate_creation(alice, "lease-test", None, None)
+    assert created
     store._claim_lease(sid, alice, "create")
     # A store with a 0-second lease treats any existing lease as stale (crashed worker).
     fresh = DurableInterviewSessionStore(sf, lease_seconds=0)
@@ -209,7 +211,8 @@ def test_stale_lease_is_reclaimable(store_ctx):
 
 def test_mutate_with_operation_releases_lease_on_success(store_ctx):
     store, sf, alice, _bob, _ = store_ctx
-    sid = store.create(alice)
+    sid, created = store.allocate_creation(alice, "lease-test", None, None)
+    assert created
     with store.mutate(sid, alice, operation="create") as sm:
         sm.start_new_interview(f.config(), f.settings())
     with sf() as db:

@@ -105,6 +105,13 @@ test("agent coach: missing-config handoff asks for industry/level then starts pr
     const json = (body: unknown, status = 200) =>
       route.fulfill({ status, contentType: "application/json", headers: { "x-request-id": "req_e2e" }, body: JSON.stringify(body) });
     if (url.includes("/capabilities")) return json(CAPS(true));
+    if (new URL(route.request().url()).pathname.endsWith("/interviews/creation-attempts")) {
+      if (route.request().method() === "GET") return json({ attempts: [], blocked: false, revision: "a".repeat(64) });
+      if (route.request().method() === "POST") return json({
+        attempt_id: route.request().postDataJSON().request_id.split(":")[1], version: 1,
+        state: "ADMITTED", allowed_actions: ["CONTINUE"],
+      });
+    }
     if (url.endsWith("/interviews/options")) return json({ career_levels: ["entry", "mid", "senior", "executive"], interview_types: ["behavioural"] });
     // The context lacks industry/career level → the FIRST create is refused with the
     // dedicated stable code (not a generic 422); after the candidate supplies them the

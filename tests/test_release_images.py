@@ -358,6 +358,12 @@ def test_unreviewed_future_migration_head_still_requires_policy_review(source):
         R.source_record(source, 'a' * 40)
 
 
+def test_previous_image_refuses_rollback_onto_0050(manifest):
+    manifest['source']['compatible_schema_revisions'] = ['0049_workspace_mail_attempts']
+    with pytest.raises(R.ReleaseError, match='rollback_schema_incompatible'):
+        R.check_state(state('0050_practice_create_attempts'), manifest, 'rollback')
+
+
 def test_previous_image_refuses_rollback_onto_0049(manifest):
     manifest['source']['compatible_schema_revisions'] = ['0048_agent_run_controls']
     with pytest.raises(R.ReleaseError, match='rollback_schema_incompatible'):

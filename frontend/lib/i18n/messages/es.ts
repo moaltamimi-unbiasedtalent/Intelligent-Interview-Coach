@@ -217,6 +217,8 @@ const es: Catalog = {
       "La interfaz de Ask4Mo está disponible en inglés, alemán, francés, español, italiano, portugués, neerlandés y ruso. El idioma de interfaz, el de conversación de Mo y el de dictado se configuran por separado en Ajustes. Cambiar de idioma nunca cambia la región del mercado laboral de tu evidencia.",
   },
   practice: {
+    checkAgain: "Reintentar",
+    startAnother: "Iniciar entrevista",
     title: "Practicar una entrevista",
     yourAnswer: "Tu respuesta",
     submitAnswer: "Enviar respuesta",

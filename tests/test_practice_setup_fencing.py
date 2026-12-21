@@ -59,7 +59,25 @@ def test_non_setup_operations_preserve_the_existing_conflict_error_contract():
     assert isinstance(_translate_store_error(OperationInProgressError("internal detail")), ConflictError)
 
 
-def test_claim_cannot_erase_intent_committed_after_its_read(ctx, monkeypatch):
+def _before_owner_lock(store, sid, callback):
+    # The owner lock now serializes the final read with the write. Place the
+    # stale reader just before BEGIN IMMEDIATE; pause with no write lock held.
+    sf = store.session_factory
+    fired = False
+
+    def before_begin(connection, cursor, statement, parameters, context, many):
+        nonlocal fired
+        if not fired and statement == "BEGIN IMMEDIATE":
+            fired = True
+            with sf() as reader:
+                row = reader.get(InterviewSession, sid)
+                reader.expunge(row)
+            callback(row)
+
+    event.listen(sf.kw["bind"], "before_cursor_execute", before_begin)
+
+
+def test_claim_cannot_erase_intent_committed_after_its_read(ctx):
     store, sf, owner, sid, url = ctx
     engine = sf.kw["bind"]
     other_engine = make_engine(url)
@@ -80,6 +98,7 @@ def test_claim_cannot_erase_intent_committed_after_its_read(ctx, monkeypatch):
     def pause_claim(row):
         nonlocal observed
         original_guard(row)
+        assert row.version == 2 and row.active_operation == "create@2"
         if not observed:
             observed = True
             read_ready.set()
@@ -92,7 +111,7 @@ def test_claim_cannot_erase_intent_committed_after_its_read(ctx, monkeypatch):
             assert allow_save.wait(15)
 
     event.listen(engine, "before_cursor_execute", pause_intent)
-    monkeypatch.setattr(other, "_guard_setup_intent", pause_claim)
+    _before_owner_lock(other, sid, pause_claim)
     try:
         with ThreadPoolExecutor(max_workers=2) as pool:
             a = pool.submit(original_worker)
@@ -124,7 +143,7 @@ def test_claim_cannot_erase_intent_committed_after_its_read(ctx, monkeypatch):
 
 
 @pytest.mark.parametrize("expired", [False, True])
-def test_delete_cannot_erase_dispatch_committed_after_its_read(ctx, monkeypatch, expired):
+def test_delete_cannot_erase_dispatch_committed_after_its_read(ctx, expired):
     store, sf, owner, sid, _ = ctx
     other = DurableInterviewSessionStore(sf)
     original_guard = store._guard_setup_intent
@@ -140,7 +159,7 @@ def test_delete_cannot_erase_dispatch_committed_after_its_read(ctx, monkeypatch,
         if expired:
             _expire(sf, sid)
 
-    monkeypatch.setattr(store, "_guard_setup_intent", begin_after_delete_check)
+    _before_owner_lock(store, sid, begin_after_delete_check)
     try:
         error = SetupOutcomeUncertainError if expired else OperationInProgressError
         with pytest.raises(error):
@@ -157,7 +176,7 @@ def test_delete_cannot_erase_dispatch_committed_after_its_read(ctx, monkeypatch,
     assert domain.strategies == domain.questions == 1
 
 
-def test_delete_preserves_a_new_non_setup_lease(ctx, monkeypatch):
+def test_delete_preserves_a_new_non_setup_lease(ctx):
     store, sf, owner, sid, _ = ctx
     other = DurableInterviewSessionStore(sf)
     original_guard = store._guard_setup_intent
@@ -169,7 +188,7 @@ def test_delete_preserves_a_new_non_setup_lease(ctx, monkeypatch):
         if token is None:
             token = other._claim_lease(sid, owner, "report")
 
-    monkeypatch.setattr(store, "_guard_setup_intent", acquire_after_check)
+    _before_owner_lock(store, sid, acquire_after_check)
     with pytest.raises(SessionConflictError):
         store.discard(sid, owner)
     with sf() as db:
@@ -185,7 +204,7 @@ def ctx(tmp_path):
     url = f"sqlite:///{tmp_path / 'sessions.sqlite'}"
     engine, sf, owner, _ = _factory(url)
     store = DurableInterviewSessionStore(sf)
-    sid, created = store.create_or_get(owner, "practice:fenced-setup")
+    sid, created = store.allocate_creation(owner, "practice:fenced-setup", None, None)
     assert created
     yield store, sf, owner, sid, url
     engine.dispose()
@@ -223,6 +242,21 @@ def test_exact_generation_fences_stale_save_release_and_third_claim(ctx):
     other._save(sid, owner, data, expected_version=int(replacement.split("@")[1]), lease=replacement)
     with sf() as db:
         assert db.get(InterviewSession, sid).active_operation is None
+
+
+@pytest.mark.parametrize("lease", ["create@1", "create@3", "create@02", "report@2", "create@2:dispatch", "create@2:hold"])
+def test_expired_nonmatching_or_dispatched_lease_is_never_reclaimed(ctx, lease):
+    store, sf, owner, sid, _ = ctx
+    assert store._claim_lease(sid, owner, "create") == "create@2"
+    with sf() as db:
+        db.get(InterviewSession, sid).active_operation = lease
+        db.commit()
+    _expire(sf, sid)
+    with pytest.raises(SetupOutcomeUncertainError):
+        store._claim_lease(sid, owner, "create")
+    with sf() as db:
+        row = db.get(InterviewSession, sid)
+        assert (row.version, row.active_operation) == (2, lease)
 
 
 def test_unleased_writer_cannot_clear_another_workers_lease(ctx):
@@ -514,7 +548,7 @@ def _claim_race_worker(url, sid, owner, label):
     if label == "a":
         event.listen(engine, "before_cursor_execute", pause_statement)
     else:
-        store._guard_setup_intent = pause_read
+        _before_owner_lock(store, sid, pause_read)
     future = utcnow() + timedelta(seconds=constants.INTERVIEW_OPERATION_LEASE_SECONDS + 5)
     clock = patch.object(protocol, "utcnow", return_value=future) if label == "b" else nullcontext()
     try:
@@ -553,6 +587,7 @@ def test_separate_process_claim_cannot_replace_committed_intent(ctx):
             children.append(child)
             observed = receive(child)
             assert observed["stage"] == ("prepared" if label == "a" else "checked")
+        assert observed == {"stage": "checked", "lease": "create@2", "version": 2}
         a, b = children
         send(a, "continue")
         assert receive(a) == {"stage": "generated"}
@@ -589,7 +624,7 @@ def test_all_practice_routes_return_consistent_safe_setup_errors(tmp_path, phase
         with repo.session_factory() as db:
             owner = db.scalar(select(User.id).where(User.email == "hold-owner@example.invalid"))
         store = client.app.dependency_overrides[deps.get_session_store]()
-        sid, created = store.create_or_get(owner, headers["Idempotency-Key"], opportunity_id=selected["id"])
+        sid, created = store.allocate_creation(owner, headers["Idempotency-Key"], selected["id"], None)
         assert created
         token = store._claim_lease(sid, owner, "create")
         version = int(token.split("@")[1])

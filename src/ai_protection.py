@@ -78,6 +78,7 @@ class AiOperationScope:
     models: list[str] = field(default_factory=list)
     failure_category: str | None = None
     limit_observed: bool = False
+    setup_claim: Any | None = field(default=None, repr=False)
     _lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
 
     # -- evidence (called by provider clients through the module-level helpers below) --
@@ -247,15 +248,18 @@ def admit(workflow: str, user_id: int, *, pause_service: Any | None) -> bool:
 
 
 def _reserve_quota(session_factory, workflow: str, operation: str, user_id: int, op_key: str):
-    """Layer 2 (product usage quota), after the operational limits and BEFORE any provider work. Returns ``(service, held)``. A complete no-op while
+    """Layer 2 (product usage quota), after the operational limits and BEFORE any provider work. Returns ``(service, held, setup_claim)``. A complete no-op while
     ``USAGE_QUOTAS_ENFORCED`` is False (no entitlement read, no table access) and for operations that consume no unit."""
     from src.application import usage_quota as uq
 
     feature = uq.feature_for_operation(workflow, operation)
     if not uq.USAGE_QUOTAS_ENFORCED or feature is None:
-        return None, False
+        return None, False, None
     svc = uq.UsageQuotaService.from_session_factory(session_factory)
-    return svc, svc.reserve(user_id, feature, op_key)
+    if (workflow, operation) == ("practice", "setup"):
+        claim = uq.SetupClaim(user_id, op_key)
+        return svc, svc.reserve_setup(claim), claim
+    return svc, svc.reserve(user_id, feature, op_key), None
 
 
 def ai_operation(workflow: str, operation: str):
@@ -276,7 +280,8 @@ def ai_operation(workflow: str, operation: str):
 
         scope.started_at = utcnow()
         scope.limit_observed = await run_in_threadpool(admit, workflow, int(user_id), pause_service=pause)
-        quota, held = await run_in_threadpool(_reserve_quota, repo.session_factory, workflow, operation, int(user_id), scope.op_key)
+        quota, held, scope.setup_claim = await run_in_threadpool(_reserve_quota, repo.session_factory, workflow, operation, int(user_id), scope.op_key)
+        ownership = {"claim": scope.setup_claim} if scope.setup_claim else {}
         token = _current.set(scope)
         status, category = "succeeded", None
         lease = None
@@ -284,7 +289,7 @@ def ai_operation(workflow: str, operation: str):
             from src.application import usage_quota as _uq
             from src.application.lease import Heartbeat
 
-            lease = Heartbeat(lambda: quota.renew(scope.op_key), _uq.HEARTBEAT_INTERVAL_SECONDS)       # a running operation keeps its reservation alive
+            lease = Heartbeat(lambda: quota.renew(scope.op_key, **ownership), _uq.HEARTBEAT_INTERVAL_SECONDS)       # a running operation keeps its reservation alive
             await run_in_threadpool(lease.__enter__)      # 07A: starts the heartbeat thread; kept symmetric with the offloaded __exit__
         try:
             yield scope
@@ -297,7 +302,11 @@ def ai_operation(workflow: str, operation: str):
                 await run_in_threadpool(lease.__exit__, None, None, None)      # 07A: __exit__ joins the heartbeat thread (up to 2 s): never on the event loop
             if held:
                 # Product-quota unit: kept when the logical operation succeeded, returned when it failed. Provider consumption stays in the ledger below.
-                await run_in_threadpool(quota.commit if status == "succeeded" else quota.release, scope.op_key)
+                if not (scope.setup_claim and scope.setup_claim.settled and status != "succeeded"):
+                    finished = await run_in_threadpool(
+                        quota.commit if status == "succeeded" else quota.release, scope.op_key, **ownership)
+                    if scope.setup_claim and not finished:
+                        log.error("Practice quota finalization requires reconciliation")
             if scope.touched():
                 await run_in_threadpool(persist_scope, repo.session_factory, scope, status=status, category=category)
 

@@ -24,7 +24,9 @@ for (const [index, locale] of languagesToRun().entries()) {
     });
     const env = makeEnv(locale, index);
     const requests: Array<string | undefined> = [];
+    let admissions = 0;
     page.on("request", r => {
+      if (r.method() === "POST" && new URL(r.url()).pathname === "/api/v1/interviews/creation-attempts") admissions++;
       if (r.method() === "POST" && new URL(r.url()).pathname === "/api/v1/interviews") requests.push(r.headers()["idempotency-key"]);
     });
     const journey = await runJourney(page, env, baseURL!, { stopAfter: "opportunity" });
@@ -50,7 +52,7 @@ for (const [index, locale] of languagesToRun().entries()) {
     }
     const expectedCode = VARIANT === "keyless" ? "ai_not_configured" : "practice_setup_outcome_uncertain";
     const expectedStatus = VARIANT === "keyless" ? 503 : 409;
-    const copy = VARIANT === "keyless" ? "states.aiNotConfigured" : "states.conflict";
+    const copy = VARIANT === "keyless" ? "states.aiNotConfigured" : "support.contactCta";
     const other = VARIANT === "keyless" ? "states.aiProviderUnavailable" : "states.aiNotConfigured";
     expect(response.status()).toBe(expectedStatus);
     const body = await response.json();
@@ -62,14 +64,45 @@ for (const [index, locale] of languagesToRun().entries()) {
     await expect(page.getByRole("heading", { level: 1, name: FIXTURES.interview.questions[0] })).toHaveCount(0);
     expect(requests).toHaveLength(1);
     expect(await state(page)).toEqual(before);
-    const second = page.waitForResponse(r => new URL(r.url()).pathname === "/api/v1/interviews" && r.request().method() === "POST");
-    await page.getByRole("button", { name: T(locale, "practice.start") }).click();
-    const retry = await second;
-    expect(retry.status()).toBe(expectedStatus);
-    expect((await retry.json()).error.code).toBe(expectedCode);
-    await expect(page.getByRole("alert").filter({ hasText: T(locale, copy) })).toBeVisible();
-    expect(requests).toHaveLength(2);
-    expect(requests[0]).toBeTruthy(); expect(requests[1]).toBe(requests[0]);
+    const statusOf = async (key: string | undefined) => {
+      expect(key).toMatch(/^practice-setup:[0-9a-f]{32}$/);
+      const id = key!.split(":")[1];
+      const status = await page.context().request.get(`${api}/interviews/creation-attempts/${id}`);
+      expect(status.status()).toBe(200);
+      const value = await status.json();
+      expect(value.attempt_id).toBe(id);
+      expect(value.session_id).toBeUndefined();
+      expect(value.report_id).toBeUndefined();
+      return value;
+    };
+    expect(admissions).toBe(1);
+    const start = page.getByRole("button", { name: T(locale, "practice.start"), exact: true });
+    if (VARIANT === "keyless") {
+      // Only a definitive pre-allocation rejection permits a new admission.
+      const rejected = { state: "REJECTED", allowed_actions: ["RETRY"] };
+      expect(await statusOf(requests[0])).toMatchObject(rejected);
+      const second = page.waitForResponse(r => new URL(r.url()).pathname === "/api/v1/interviews" && r.request().method() === "POST");
+      await start.click();
+      const retry = await second;
+      expect(retry.status()).toBe(expectedStatus);
+      expect((await retry.json()).error.code).toBe(expectedCode);
+      await expect(page.getByRole("alert").filter({ hasText: T(locale, copy) })).toBeVisible();
+      expect(requests).toHaveLength(2);
+      expect(admissions).toBe(2);
+      expect(requests[1]).not.toBe(requests[0]);
+      expect(await statusOf(requests[1])).toMatchObject(rejected);
+    } else {
+      // The first dispatch is uncertain. A second click must stay local,
+      // with the same held operation and no admission or create replay.
+      const held = await statusOf(requests[0]);
+      expect(held).toMatchObject({ state: "HELD", allowed_actions: ["SUPPORT"] });
+      await start.click();
+      await expect(page.getByRole("alert").getByRole("link", { name: T(locale, copy) })).toHaveAttribute("href", "/support");
+      await expect(start).toBeEnabled();
+      expect(await statusOf(requests[0])).toEqual(held);
+      expect(requests).toHaveLength(1);
+      expect(admissions).toBe(1);
+    }
     expect(await state(page)).toEqual(before);
     expect(await page.locator("body").innerText()).not.toMatch(/openrouter|sk-or-|bearer\s+[a-z0-9]|api[ _-]?key|traceback/i);
   });

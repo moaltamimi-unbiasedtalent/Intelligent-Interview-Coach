@@ -27,8 +27,8 @@ from src.knowledge_admin.recovery import Report
 FORMAT = 1
 QUALIFIED = "qualified_recovery"
 # Explicitly reviewed revisions only; never infer compatibility with a future head.
-RECOVERY_REVISIONS = ("0047_workspace_ownership_transfers", "0048_agent_run_controls", "0049_workspace_mail_attempts")
-RELEASE_REVISIONS = ("0048_agent_run_controls", "0049_workspace_mail_attempts")
+RECOVERY_REVISIONS = ("0047_workspace_ownership_transfers", "0048_agent_run_controls", "0049_workspace_mail_attempts", "0050_practice_create_attempts")
+RELEASE_REVISIONS = ("0048_agent_run_controls", "0049_workspace_mail_attempts", "0050_practice_create_attempts")
 EMAIL_TYPES_0049 = ("email_verification", "password_reset", "account_notice", "admin_test", "workspace_invitation", "ownership_transfer")
 
 
@@ -105,7 +105,7 @@ def _require_reviewed_schema(connection, revision, names):
     require(revision in RECOVERY_REVISIONS, "recovery_schema_unsupported")
     if revision in RECOVERY_REVISIONS[1:]:
         require("agent_run_controls" in names, "recovery_schema_unsupported")
-    if revision == RECOVERY_REVISIONS[2]:
+    if revision in RECOVERY_REVISIONS[2:]:
         require("email_attempts" in names, "recovery_schema_unsupported")
         definition = connection.execute(text("SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE conrelid='public.email_attempts'::regclass AND conname='ck_email_attempts_type' AND contype='c' AND convalidated")).scalar_one_or_none()
         literals = ", ".join("'" + value + "'::character varying" for value in EMAIL_TYPES_0049)
@@ -113,6 +113,61 @@ def _require_reviewed_schema(connection, revision, names):
         require(definition is not None and _canonical_definition(definition) == _canonical_definition(expected), "recovery_schema_unsupported")
         indexes = {row[0] for row in connection.execute(text("SELECT indexname FROM pg_indexes WHERE schemaname='public' AND tablename='email_attempts'"))}
         require({"ix_email_attempts_created", "ix_email_attempts_type_created", "ix_email_attempts_message_ref"} <= indexes, "recovery_schema_unsupported")
+
+    # Do not accept a mislabeled historical set, or a journal without its
+    # one-owner, nonce, runtime, and erasure guarantees.
+    current = revision == "0050_practice_create_attempts"
+    require(("practice_create_attempts" in names) == current, "recovery_schema_unsupported")
+    if current:
+        _require_practice_journal(connection)
+
+
+def _require_practice_journal(connection):
+    columns = connection.execute(text("""
+        SELECT attname, format_type(atttypid, atttypmod), attnotnull
+        FROM pg_attribute WHERE attrelid='public.practice_create_attempts'::regclass
+        AND attnum > 0 AND NOT attisdropped ORDER BY attnum
+    """)).all()
+    require(columns == [
+        ("attempt_id", "character varying(32)", True), ("user_id", "integer", True),
+        ("open_owner", "integer", False), ("nonce_hash", "character varying(64)", True),
+        ("binding", "character varying(64)", False), ("origin", "character varying(12)", True),
+        ("opportunity_id", "integer", False), ("session_id", "character varying(64)", False),
+        ("report_id", "integer", False), ("state", "character varying(16)", True),
+        ("version", "integer", True), ("created_at", "timestamp with time zone", True),
+    ], "recovery_schema_unsupported")
+    constraints = set(connection.execute(text("""
+        SELECT pg_get_constraintdef(oid) FROM pg_constraint
+        WHERE conrelid='public.practice_create_attempts'::regclass AND convalidated
+    """)).scalars())
+    require({
+        "FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE",
+        "CHECK (((open_owner IS NULL) OR (open_owner = user_id)))",
+    } <= constraints, "recovery_schema_unsupported")
+    # Every uniqueness restriction must back one of the four 0050 keys. Start
+    # from the indexes so standalone, partial and expression indexes count too.
+    keys = connection.execute(text("""
+        SELECT pg_get_constraintdef(c.oid)
+        FROM pg_index i LEFT JOIN pg_constraint c
+          ON c.conrelid = i.indrelid AND c.conindid = i.indexrelid
+          AND c.contype IN ('p', 'u') AND c.convalidated
+          AND i.indisvalid AND i.indisready
+        WHERE i.indrelid = 'public.practice_create_attempts'::regclass
+          AND (i.indisunique OR i.indisexclusion)
+    """)).scalars().all()
+    expected_keys = {
+        "PRIMARY KEY (attempt_id)", "UNIQUE (user_id, nonce_hash)",
+        "UNIQUE (open_owner)", "UNIQUE (session_id)",
+    }
+    require(len(keys) == len(expected_keys) and set(keys) == expected_keys, "recovery_schema_unsupported")
+    require(connection.scalar(text("""
+        SELECT EXISTS (SELECT 1 FROM pg_index
+        WHERE indrelid='public.practice_create_attempts'::regclass
+        AND indexrelid=to_regclass('public.ix_practice_create_attempts_user_id')
+        AND indisvalid AND indisready AND NOT indisunique AND indpred IS NULL
+        AND indnkeyatts=1 AND indnatts=1 AND pg_get_indexdef(indexrelid, 1, true)='user_id')
+    """)), "recovery_schema_unsupported")
+
 
 def database_content_fingerprint(connection, names):
     """Hash every row, including unknown usage, credentials and checkpoints.
@@ -233,12 +288,12 @@ def create(source, *, out_dir, checkpoint_database_url, release, ledger, ledger_
     version = client_version(pg_dump_bin)
     if not execute:
         return Report("qualified_backup", False, details={"postgresql_client": version})
-    out.mkdir(parents=True, mode=0o700, exist_ok=False)
     with frozen_source(source) as (c, snapshot, names), tempfile.TemporaryDirectory(prefix="a4m-qualified-") as work:
         require(E.active_jobs(source.database_url) == 0, "jobs_active")
         _completeness(c, source, names)
         source_revision = c.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
         require(RECOVERY_REVISIONS.index(source_revision) <= RECOVERY_REVISIONS.index(release["migration_head"]), "recovery_release_schema_incompatible")
+        out.mkdir(parents=True, mode=0o700, exist_ok=False)
         schema = schema_objects(c)
         extended_schema = extended_schema_objects(c)
         content = database_content_fingerprint(c, names)
@@ -310,7 +365,7 @@ def restore(set_dir, *, target_root, target_database_url, anchor, ledger, ledger
     release_revision = expected_release.get("migration_head")
     require(source_revision in RECOVERY_REVISIONS and release_revision in RELEASE_REVISIONS, "recovery_schema_unsupported")
     require(RECOVERY_REVISIONS.index(source_revision) <= RECOVERY_REVISIONS.index(release_revision), "recovery_release_schema_incompatible")
-    require(source_revision != RECOVERY_REVISIONS[2] or re.fullmatch(r"[0-9a-f]{64}", q.get("extended_schema_sha256", "")), "recovery_schema_evidence_missing")
+    require(source_revision not in RECOVERY_REVISIONS[2:] or re.fullmatch(r"[0-9a-f]{64}", q.get("extended_schema_sha256", "")), "recovery_schema_evidence_missing")
     require(m["set_id"] in ledger.registered_sets(), "unregistered_backup_set")
     require(source_revision == release_revision or upgrade_to_head is True, "controlled_upgrade_required")
     identity(target_database_url)
@@ -360,11 +415,14 @@ def restore(set_dir, *, target_root, target_database_url, anchor, ledger, ledger
         from src.persistence import make_session_factory
         engine = E._engine(target_database_url)
         try:
+            with engine.connect() as c:
+                _require_reviewed_schema(c, release_revision, inspect(c).get_table_names())
             DbBudgetLedger(make_session_factory(engine)).kill("recovery_reconciliation_required")
         finally:
             engine.dispose()
         X.require_head(ledger, ledger_head, ledger_key, minimum_seq=q["erasure_head"]["seq"])
-        erased = X.reapply_postgresql(ledger, target_database_url, E.restore_layout(root)["documents"], execute=True)
+        erased = X.reapply_postgresql(ledger, target_database_url, E.restore_layout(root)["documents"],
+                                      release_revision=release_revision, execute=True)
         require(erased.ok, "erasure_reapply_failed")
         require(money_fingerprint(target_database_url) == q["money_sha256"], "erasure_changed_monetary_state")
         X.require_head(ledger, ledger_head, ledger_key, minimum_seq=q["erasure_head"]["seq"])

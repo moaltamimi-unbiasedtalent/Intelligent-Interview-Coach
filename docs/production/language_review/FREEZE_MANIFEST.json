@@ -1,112 +1,112 @@
 {
-  "english_source_digest": "0e40c858e094778df9c28fcec2616179a6128c0290a014d4ced2158c638ec712",
+  "english_source_digest": "e4250770f121872400d49f9e64b78c9300ed6515076b5a77f26f23ec9aabaded",
   "freeze_sha": null,
   "generator": "06F/1",
   "languages": {
     "de": {
-      "content_digest": "8a22ae03275f52238436c6f8a94aeca62f2527f3fdcc9c89c662aa23a89b6a5f",
+      "content_digest": "0582a89c1522d6ecf43feb33afb1a6faa79e8e80bcb9a06dfd8f64489c151d9d",
       "files": {
         "INSTRUCTIONS.md": "2c5792241dc29b5731e4ef7b3e4ddec23f21633fa9078a9440ba5eb4762a723e",
-        "INTERFACE_STRINGS.md": "82efb6e21c81f1995ff5e59b2989acbcadf6c72b62e9c3fe603c10117eace636",
+        "INTERFACE_STRINGS.md": "74df7906001791df7babbf98b2d7cfb377e32289cfc3148314b6641a8db071aa",
         "INTERVIEW_SAMPLES.md": "6e33b18fc5396e425f6bbc8320e14e931d86a2e1a329f149249f9240c3ca1b52",
         "LEGAL_POINTERS.md": "e895070bbad0af874a265143f7a4c4b73a01241e78ca4b7bddc498709b8f036d",
         "MO_SENTENCES.md": "17bc8057138dd51e9ce54a6a9327d68729390a0f5d1e6ead7d553db2e15119da",
-        "README.md": "553c9cfc7cbf9d3ff1ea6cdce52fceb4732f62f4d7ab71e93df12ac1682b24fe",
-        "SIGNOFF_FORM.md": "d3512f7df8958d1b26a5e455dfc006437ff5fbadfd994638f425d897488f7ff2",
-        "SIGNOFF_FORM.template.json": "e7f153681ae016d77b98174c9ad8e162eba181e53dc7c4565312d08b3b94b072"
+        "README.md": "a650592726f8afecbaf9458c31aadfd4a001184e9ada18c19e9693f1bfec89e1",
+        "SIGNOFF_FORM.md": "b8bfc0f9b6e4a60a2a391684d4542c357dab1b849725dbadf7417c99ed50bef2",
+        "SIGNOFF_FORM.template.json": "c232e537faf251efdd3f4a7585e56e0305564d1d2c338c0fd82f6500a319a767"
       },
-      "interface_keys": 2690,
-      "items": 2731
+      "interface_keys": 2692,
+      "items": 2733
     },
     "en": {
-      "content_digest": "0e40c858e094778df9c28fcec2616179a6128c0290a014d4ced2158c638ec712",
+      "content_digest": "e4250770f121872400d49f9e64b78c9300ed6515076b5a77f26f23ec9aabaded",
       "files": {
         "INSTRUCTIONS.md": "70cf1e76c930a30918ed18713b907cf04b5875b5af82706ed983ba82f6c874b7",
-        "INTERFACE_STRINGS.md": "e7ce9d3e02ccfd072ceee9ecfd66a5248f863976fc9df8df944702831f5332ab",
+        "INTERFACE_STRINGS.md": "40dc369f178b9a8b99e9d4f9ab9bf70fb9cf4d6f3d3e1ab5050177645ea99a1e",
         "INTERVIEW_SAMPLES.md": "b33f8ddcbc0691459da5aeb3707ab7f9bf52f606795fa804ad755ada83e892da",
         "LEGAL_POINTERS.md": "ecc68b5ff065afb27f95b71be68fe3c776dc44dceab24f139505b2dbf4a9125d",
         "MO_SENTENCES.md": "86a81192da07eb67f826fe3c08572174ef9f9ace894e296104e6284fa477afc7",
-        "README.md": "d9acfde453fb4dd63af42deac9b794d0981d8997ad65383ddd77542d2032ad06",
-        "SIGNOFF_FORM.md": "87b9c0ed5533dcf20d5aa0ce4617c817ceb5f2e602152686ca1940ad624938a5",
-        "SIGNOFF_FORM.template.json": "7c62421c30d20f2e76893b45c0dcd55b2572a4592cce7b67481a9064c5ee5a8a"
+        "README.md": "b0d85c9d126a5ac65004de0896f4384cbd8b60ebb115ef771069b22f6147488a",
+        "SIGNOFF_FORM.md": "1c05bae212b481290772220aa35fd4c50c1ea6dd57ad3092488784030db1067e",
+        "SIGNOFF_FORM.template.json": "2b8ecd9a6021a7719e95cfe2f032ac76255c5e4299199e8e3b8cfd70285ccd8e"
       },
-      "interface_keys": 2690,
-      "items": 2731
+      "interface_keys": 2692,
+      "items": 2733
     },
     "es": {
-      "content_digest": "e552a915745ec87c48800157583e62e8e8ad2110d05bc37fb5913a28677c1eee",
+      "content_digest": "23326f50a39207c0083b288182e3d8b4d3485ae725b48c49987d36c9c1ab1cf5",
       "files": {
         "INSTRUCTIONS.md": "06c1feb795ea29ae7afcdb7a6d272326b4c75b9824954586b15c3b3fdfd4c854",
-        "INTERFACE_STRINGS.md": "c5274fd8dc5cb79d3861ec85a465b41ff9992e6975c33eef8c45218878a5cb7d",
+        "INTERFACE_STRINGS.md": "db567656540e605b1d856a3d9f91bbe34ce0d38238d8ea3701151e50b8676175",
         "INTERVIEW_SAMPLES.md": "7b97bcd90ad99b48013af0f8f269604e896378e9ae11ac50083d831cab9c3dd0",
         "LEGAL_POINTERS.md": "570638eae5c1568573b9809c74a93259573363ece96c6b676dda9deaf34e51a2",
         "MO_SENTENCES.md": "ab385a8df65fbd14bc0dc7b523536aed0202583f054845dbc25e744cfca4f65e",
-        "README.md": "17a4b726c4d374ac5499099e293584cf769de77652d1ab94b4d179575deeac29",
-        "SIGNOFF_FORM.md": "11c1ee44db00f6f0115eff84c6e3b2fa3d52ece4a1c5a5deaa22546d625a73ca",
-        "SIGNOFF_FORM.template.json": "d6523f902069dfec8cdd4a5b42fc16799a518d2c9256d350863054d272d60244"
+        "README.md": "02dcfd9709717ed40fd822e1e4c9a80953e5eb0f5ceeedfdfeacbf876a907fe0",
+        "SIGNOFF_FORM.md": "7b5c52866c9ceefead10986799ea18338612171c9a77e3dcda47cf339cae471a",
+        "SIGNOFF_FORM.template.json": "70fae801c99e9dc3192e778cb6db432adefe20aa58dfc16e1cf969079ae09a98"
       },
-      "interface_keys": 2690,
-      "items": 2731
+      "interface_keys": 2692,
+      "items": 2733
     },
     "fr": {
-      "content_digest": "598b01e62fb94eb0ff180856cfc991633484c96ed0d24aa7c81d743ec02afd3d",
+      "content_digest": "3bc54ba8fdea8bc09880800265ff7dfdc1fdbb9f164bb175a153f52655e69055",
       "files": {
         "INSTRUCTIONS.md": "214aea0169cbd912937614261407403353ea41e837b35d936b62d0e5e03fb3d9",
-        "INTERFACE_STRINGS.md": "356f3f19fc1aaa7bc42262365f6f81b3760d73eda0eb6d35d185598a344c47cb",
+        "INTERFACE_STRINGS.md": "7ea87929edd4b743cf638ddc09445bf08a099e73cadea5c343570fd472bad319",
         "INTERVIEW_SAMPLES.md": "20e21bd68832334dd22f6a08b8bc7957fae21860eb3c78f3f6889d19d7413768",
         "LEGAL_POINTERS.md": "c3f5c7c4723a55bbd995856ab4916c86db22d2068107cf787433b42ac92490b2",
         "MO_SENTENCES.md": "8724e3b1cab5c94e1be1a7cdcf6892cc8deda4af4a92bbd0d9d096e484ed9059",
-        "README.md": "d0d23eec8338796978b35181c92cd45130174d1f47422b062f3bd38813871d07",
-        "SIGNOFF_FORM.md": "13a5aa998d43634483b1419468e57999651b20f624949ea7df271762dd7096e4",
-        "SIGNOFF_FORM.template.json": "486499c7f5e283765401413293870fc35453a671bc1b9a95d6100763418c8250"
+        "README.md": "f8b4210f94a7fbec817d43968c292ab2c082ed7f32f4257cbc66b958a8fb0187",
+        "SIGNOFF_FORM.md": "8d4c1362cc48b50e95dc878d6cb291de118890cc10df8fb1e10ab9cc96be2aa5",
+        "SIGNOFF_FORM.template.json": "fb603f5deda2c0204f758ce031a7c30235230712bee561087b2f024caaa3c120"
       },
-      "interface_keys": 2690,
-      "items": 2731
+      "interface_keys": 2692,
+      "items": 2733
     },
     "it": {
-      "content_digest": "39f5f5fe89bb39b498349cfa83a20c8b7583c660aefd39b43d4ef39e8cd3920b",
+      "content_digest": "e04597cd651ab315037f9b4bdfb910c1a14393d7115d9f66c7591d6ae55b7baf",
       "files": {
         "INSTRUCTIONS.md": "774a6ce006025b2fa88b548dcb406a290d454973f94ec9a7c167f807c4939d72",
-        "INTERFACE_STRINGS.md": "4f3b793d8e554960090923a69f5051c3f1cb40e109ba893e590a59d560db2e08",
+        "INTERFACE_STRINGS.md": "06f8101681fafd39c01b3cc24b31053b94191268fc2f5bdfce7cc059486ec8a8",
         "INTERVIEW_SAMPLES.md": "5113bfab1aa1de933e437308af8996649d8489d3915eacdee5d35ab761105630",
         "LEGAL_POINTERS.md": "383c1f5cf74dd2586db41650c634cb47309fe8e491ca98455bfda80843dec3a2",
         "MO_SENTENCES.md": "d3bf54e3a0415edee29daad41ab3a4fd40503f6a44cf6e3a844bb533aab82989",
-        "README.md": "eccb9a82ec6940f22c2b1bd6f5ffdcf16dc7405274d31fc021fa770a495d9285",
-        "SIGNOFF_FORM.md": "0bb567d5366494ddc4be0d7402aa6783b59542e89cc801e515dd7457dd839e6f",
-        "SIGNOFF_FORM.template.json": "f2cf1ae2d094381a2084be3c25b9658d22a649da36e74c22d17067f8a7df3c7b"
+        "README.md": "582475ecdf30b612d57c3fd4d07a74d62c97c2152e47f9ffffb561d0df974a84",
+        "SIGNOFF_FORM.md": "21d35f5bb35f41a8d2352175e993d0274cdd3935b10bf6e86f43a4bbc406c5c3",
+        "SIGNOFF_FORM.template.json": "4659db09359be05a6f018384b0e608edb80ee668b4c4fbf15638a8669d9fd348"
       },
-      "interface_keys": 2690,
-      "items": 2731
+      "interface_keys": 2692,
+      "items": 2733
     },
     "nl": {
-      "content_digest": "aa955f766f40ad1dc3b3026c054779b9ac8834a66e1f0f22404efd61a54f0cd2",
+      "content_digest": "526a07fc82352083e98eed38fedbaffab8a67529fd35d02ddfc214352bba3880",
       "files": {
         "INSTRUCTIONS.md": "7f280acf4d576f17da0cbac32d633be0e990546cb68129b4e83fd2ebadc8a649",
-        "INTERFACE_STRINGS.md": "7cee0b5be6e59978c88ca3554d111373db1a912363218fef91b3e045aa434f2e",
+        "INTERFACE_STRINGS.md": "f64a1b022f9ec86bbcf186ad00a5b5d9e2b57f196c4a04f43ddfa266fdc3cee1",
         "INTERVIEW_SAMPLES.md": "f4e99c8c8c1d6d4bd5b868eab53e800fd9f4e74f8d72d59c777815aefc3f7471",
         "LEGAL_POINTERS.md": "c71aa4f5e3b4038f884c6c754ef486fd831314b80939ea382423a80658ff29f1",
         "MO_SENTENCES.md": "1bf1636cbef0575ab16388beffa5839e288e63ddde232c76a77fc7e3496271c3",
-        "README.md": "f6afd56b9b8a9f94c20011baf811f7ca3aed4588c114c6b69230832638e53d3a",
-        "SIGNOFF_FORM.md": "2ae30db64aa17e552884fb6967b36a944353605492ec829f31b516c1d58c09ea",
-        "SIGNOFF_FORM.template.json": "7ec50ef14884c9bb86a95deaa214efd5aef93a49b5f902aa6ae6f6eb5cb24389"
+        "README.md": "7750520aaad1472c19c1f89b366031c4a0743b4ebd3c0bdfe4eb3fe691a49808",
+        "SIGNOFF_FORM.md": "e656758859ba884506cee4cddf1e61f2667f58a02a0d555d465e5878b15d4dab",
+        "SIGNOFF_FORM.template.json": "5459786eff9dbfd649cc1c2fbbd954ecfb0ca5e992aa93e91e80c2695f904503"
       },
-      "interface_keys": 2690,
-      "items": 2731
+      "interface_keys": 2692,
+      "items": 2733
     },
     "pt": {
-      "content_digest": "7613f0d9d7567a3c3633ad2612b865cff6481eb8c958434cda30d981247cd7de",
+      "content_digest": "b02d2315bd48478502bd297d2042ecdfbca1bed5d6eed0587930d2d3eb6e9dff",
       "files": {
         "INSTRUCTIONS.md": "5009471cfeb052f464c57f61f947b2227085261418444635f79981db61dd78c0",
-        "INTERFACE_STRINGS.md": "6da0ec9b86c3ddd9b111d8cfd26c85a7532b211ddd8243d9581c102e55404523",
+        "INTERFACE_STRINGS.md": "017184f3e3faf9f714c880d1ff4296247b708edcf4b64743edf1dc079c8688ad",
         "INTERVIEW_SAMPLES.md": "8a5da571de93dc451813ad04d8d0ea23d6d3d19fb15fcb6b46ae502ba729497f",
         "LEGAL_POINTERS.md": "61368f3dcde7e82c6740da52d806aec6daee3e16ac2a6c55cfa100d9144b71b6",
         "MO_SENTENCES.md": "e97219a3f0e63025a15ecc74d10fe694bd0ffb55f55b0398deef9b6f4eb4a78e",
-        "README.md": "0380cffae49d1f67cae7fecec2056b3e0ae7458587f2d5496e86dad5ab7c82a5",
-        "SIGNOFF_FORM.md": "9b3cc96b0987c49a793522dc93113492a2530666734371620603ea2dbbe2cebb",
-        "SIGNOFF_FORM.template.json": "28b6f61527c757ab742d7d6bfbb679dec189175a3427ddca053813f7f25cbdeb"
+        "README.md": "36d44214c175053474c4bb67f990c43cda9c6f15b26f2144a1de50efb7f2b9d3",
+        "SIGNOFF_FORM.md": "2cebdb16f098e01c43cff91e43e78ee541e462f1dd39abca71c3b6d787704fbf",
+        "SIGNOFF_FORM.template.json": "6ffc2c9884073af2897425d14c40cf3bf8fb53a0b2a7190e67e27b856919bdba"
       },
-      "interface_keys": 2690,
-      "items": 2731
+      "interface_keys": 2692,
+      "items": 2733
     }
   },
   "note": "Digests identify exactly what a reviewer was shown. This file records no review, no reviewer and no approval; those live only in signed forms and docs/production/execution/language_readiness.json.",

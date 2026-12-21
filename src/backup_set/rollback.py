@@ -5,6 +5,7 @@ reservations and the AI kill switch. A downgrade must refuse without changing
 that state. Restore the verified pre-attempt set into a NEW target and compare
 protected values. Never retire/delete 0048 rows to force a downgrade.
 
+At 0050, additionally protect the Practice admission journal.
 Older reversible-head seeders retain their existing clean-downgrade/re-upgrade
 exercise. Application images, PostgreSQL DDL and hosted operations are qualified
 separately; this rehearsal labels those steps NOT_RUN and reports PARTIAL.
@@ -51,7 +52,7 @@ def _alembic(url: str, *args: str) -> tuple[int, bool]:
     discarded: it can carry a path or a row value."""
     env = {**os.environ, "DATABASE_URL": url, "API_ENV": "test"}
     done = subprocess.run([sys.executable, "-m", "alembic", *args], cwd=ROOT, env=env, capture_output=True, text=True, timeout=900, check=False)
-    return done.returncode, any(message in (done.stderr + done.stdout) for message in ("Refusing to downgrade", "Run controls must be deliberately retired"))
+    return done.returncode, any(message in (done.stderr + done.stdout) for message in ("Refusing to downgrade", "Run controls must be deliberately retired", "Practice operation evidence must be preserved"))
 
 
 def _revision(path: Path) -> str | None:
@@ -110,14 +111,32 @@ def _seed_agent_run_controls(url: str) -> None:
         engine.dispose()
 
 
+def _seed_practice_create_attempts(url: str) -> None:
+    from src.persistence import PracticeCreateAttempt, User, make_engine, make_session_factory
+
+    _seed_agent_run_controls(url)
+    engine = make_engine(url)
+    try:
+        with make_session_factory(engine)() as db:
+            uid = db.query(User).first().id
+            db.add(PracticeCreateAttempt(attempt_id="a"*32, nonce_hash="b"*64, origin="practice",
+                                         user_id=uid, state="RETIRED", version=3))
+            db.commit()
+    finally:
+        engine.dispose()
+
+
 def protected_fingerprint(url):
     import hashlib
-    from sqlalchemy import text
+    from sqlalchemy import inspect, text
     engine = E._engine(url)
     try:
         with engine.connect() as c:
+            tables = ["agent_run_controls", "ai_usage_facts", "ai_budget_entries", "ai_budget_controls"]
+            if inspect(c).has_table("practice_create_attempts"):
+                tables.append("practice_create_attempts")
             rows = [[list(r) for r in c.execute(text("SELECT * FROM " + table + " ORDER BY 1"))]
-                    for table in ("agent_run_controls", "ai_usage_facts", "ai_budget_entries", "ai_budget_controls")]
+                    for table in tables]
         return hashlib.sha256(json.dumps(rows, sort_keys=True, default=str).encode()).hexdigest()
     finally:
         engine.dispose()
@@ -125,6 +144,7 @@ def protected_fingerprint(url):
 
 HEAD_SEEDERS: dict[str, tuple[Callable[[str], None], Callable[[Path], None] | None]] = {
     "agent_run_controls": (_seed_agent_run_controls, None),
+    "practice_create_attempts": (_seed_practice_create_attempts, None),
     "story_bank_completion": (_seed_story_bank_completion, _clear_story_bank_completion),
 }
 
@@ -181,7 +201,7 @@ def run_rehearsal(*, work_dir: str | Path, record_dir: str | Path | None, label:
         return _finish(started, now, head, prev, checks, record_dir, label, commit_sha)
     _seed_baseline(url)
     seeder = HEAD_SEEDERS.get(suffix)
-    protected = suffix == "agent_run_controls"
+    protected = suffix in {"agent_run_controls", "practice_create_attempts"}
     if protected and seeder:
         seeder[0](url)
     fingerprint = protected_fingerprint(url) if protected else None
@@ -209,7 +229,7 @@ def run_rehearsal(*, work_dir: str | Path, record_dir: str | Path | None, label:
                             {"reason": "no seeder registered for the head revision; add one to HEAD_SEEDERS when the head's downgrade is state-guarded"}))
     if protected:
         intact = _revision(db) == head and protected_fingerprint(url) == fingerprint
-        checks.append(Check("protected_state_retained", "0048 controls, actual usage, budget entries and kill switch remain intact; no rows retired", "PASS" if intact else "FAIL", {"state_unchanged": intact}))
+        checks.append(Check("protected_state_retained", "Protected journal, usage, budget entries and kill switch remain intact", "PASS" if intact else "FAIL", {"state_unchanged": intact}))
         checks.append(Check("unsafe_downgrade_not_attempted", "A protected schema is retained; recovery uses a new target instead", "PASS" if intact else "FAIL", {"database_downgrade_executed": False}))
     else:
         pre_down = E.table_counts_sqlite(db)
@@ -229,7 +249,7 @@ def run_rehearsal(*, work_dir: str | Path, record_dir: str | Path | None, label:
                         "PASS" if restored.ok else "FAIL", {"codes": restored.codes}))
     if protected:
         intact = restored.ok and protected_fingerprint(f"sqlite:///{E.restore_layout(work / 'restored-from-backup')['database']}") == fingerprint
-        checks.append(Check("new_target_protected_state", "Restoring to a new target preserves protected 0048 and monetary state", "PASS" if intact else "FAIL", {"state_identical": intact}))
+        checks.append(Check("new_target_protected_state", "Restoring to a new target preserves protected operation and monetary state", "PASS" if intact else "FAIL", {"state_identical": intact}))
     checks.append(Check("application_rollback_by_image_tag", "Application rollback by pointing the deployment at the previous image tag", "NOT_RUN",
                         {"reason": "documentation only (runbook section 6); no deployment exists (DEPLOYMENT FREEZE, OD-HOSTED)"}))
     checks.append(Check("postgresql_ddl_branches", "The PostgreSQL branches of the migration (foreign keys added and dropped)", "NOT_RUN",

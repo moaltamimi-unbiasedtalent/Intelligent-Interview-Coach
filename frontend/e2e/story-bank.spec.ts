@@ -109,6 +109,13 @@ async function mockServer(page: Page, opts: { failList?: boolean } = {}) {
       if (del && method === "DELETE") { s.claims = s.claims.filter((c) => c !== Number(del[1])); return json(present(s)); }
     }
 
+    if (new URL(route.request().url()).pathname.endsWith("/interviews/creation-attempts")) {
+      if (route.request().method() === "GET") return json({ attempts: [], blocked: false, revision: "a".repeat(64) });
+      if (route.request().method() === "POST") return json({
+        attempt_id: route.request().postDataJSON().request_id.split(":")[1], version: 1,
+        state: "ADMITTED", allowed_actions: ["CONTINUE"],
+      });
+    }
     if (path === "/interviews/options") return json({ career_levels: ["junior", "mid", "senior"], interview_types: ["behavioural"], deep_dive_modes: [] });
     if (path === "/interviews" && method === "POST") {
       db.practiceBody = body() as Record<string, unknown>;

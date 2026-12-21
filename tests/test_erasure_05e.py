@@ -4,14 +4,20 @@ the only way chat data is ever found. Offline; fakes for the document store and 
 from __future__ import annotations
 
 import uuid
+from datetime import timedelta
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 from sqlalchemy import create_engine, func, select, text
+from sqlalchemy.exc import IntegrityError
 
 import tests.conftest  # noqa: F401  (isolation first)
 from src import persistence as P
+from src.api.schemas.interview import PracticeAdmission
+from src.application import practice_attempt_service as practice
+from src.interview.session_repository import DurableInterviewSessionStore
+from src.session_manager import SessionData
 from src.application.account_deletion_service import AccountDeletionService, DeletionIncomplete
 from src.documents.storage import LocalDocumentStore
 from src.persistence import Base, make_session_factory
@@ -109,6 +115,196 @@ def test_a_new_table_with_a_user_foreign_key_is_swept_without_any_code_change_he
         assert s.execute(text("select count(*) from future_notes where user_id = 2")).scalar() == 1             # the bystander is untouched
         assert s.execute(text("select count(*) from future_log where actor_user_id = 2")).scalar() == 1
         assert erasure.sweep(s, 1, metadata=md) == {}                                                           # idempotent
+
+
+# Practice registry: the nullable ownership slot is a second reference to the same account.
+def test_practice_erasure_inventory_includes_both_owner_columns():
+    refs = [r for r in erasure.user_references() if r.table == "practice_create_attempts"]
+    assert [(r.column, r.action, r.has_fk) for r in refs] == [
+        ("open_owner", "erase", False), ("user_id", "erase", True),
+    ]
+    assert ("practice_create_attempts", "open_owner") not in erasure.NOT_USER_REFERENCES
+
+
+def test_practice_world_has_one_open_slot_and_distinct_terminal_markers(sf):
+    uid = _user(sf)
+    table = P.PracticeCreateAttempt.__table__
+    with sf() as s:
+        for fields in ({"user_id": uid}, {"open_owner": uid}, {"user_id": uid, "open_owner": None}):
+            make_row(s.connection(), table, **fields)
+        rows = s.scalars(select(P.PracticeCreateAttempt)).all()
+        assert len(rows) == len({r.attempt_id for r in rows}) == len({r.nonce_hash for r in rows}) == 3
+        assert all(r.user_id == uid and len(r.attempt_id) == 32 and len(r.nonce_hash) == 64 for r in rows)
+        assert sorted(r.state for r in rows) == ["ADMITTED", "RETIRED", "RETIRED"]
+        for row in rows:
+            if row.state == "ADMITTED":
+                assert row.open_owner == uid and row.binding and row.version == 1
+            else:
+                assert row.open_owner is None and row.binding is None and row.version == 2
+        assert erasure.residual_references(s, uid) == {
+            "practice_create_attempts.open_owner": 1, "practice_create_attempts.user_id": 3,
+        }
+        assert erasure.sweep(s, uid) == {
+            "practice_create_attempts.open_owner": 1, "practice_create_attempts.user_id": 2,
+        }
+        assert s.scalar(select(func.count()).select_from(table)) == 0
+
+
+@pytest.mark.parametrize("conflict", ["foreign", "duplicate"])
+def test_practice_world_keeps_explicit_sql_conflicts(sf, conflict):
+    uid, other = _user(sf), _user(sf)
+    table = P.PracticeCreateAttempt.__table__
+    with sf() as s:
+        if conflict == "duplicate":
+            make_row(s.connection(), table, open_owner=uid)
+        reason = "ck_practice_owner" if conflict == "foreign" else "UNIQUE constraint failed: practice_create_attempts.open_owner"
+        with pytest.raises(IntegrityError, match=reason):
+            make_row(s.connection(), table, user_id=other if conflict == "foreign" else uid, open_owner=uid)
+
+
+def _practice_world(sf, uid, state):
+    """Use real admission and runtime transactions up to (but never through) provider work."""
+    def admit():
+        body = PracticeAdmission(origin="practice", request_id="practice-setup:" + uuid.uuid4().hex,
+                                 fingerprint="a" * 64, revision=practice.discover(sf, uid, None)["revision"])
+        return practice.admit(sf, uid, body)["attempt_id"]
+
+    practice.retire(sf, uid, admit(), 1)
+    practice.reject_before_allocation(sf, uid, "practice-setup:" + admit(), "a" * 64)
+    key = "practice-setup:" + admit()
+    if state != "ADMITTED":
+        store = DurableInterviewSessionStore(sf)
+        sid, created = store.allocate_creation(uid, key, None, "a" * 64)
+        assert created
+        if state in ("DISPATCHING", "HELD"):
+            lease = store._claim_lease(sid, uid, "create")
+            intent = store._begin_setup_dispatch(sid, uid, lease, 2)
+            if state == "HELD":
+                store._retain_setup_hold(sid, uid, intent, 2, SessionData())
+    with sf() as s:
+        history_sid = uuid.uuid4().hex
+        interview = P.Interview(user_id=uid, source_session_id=history_sid)
+        s.add(interview)
+        s.flush()
+        s.add(P.Report(interview_id=interview.id, report={"synthetic": uid}))
+        s.add(P.AIUsageFact(user_id=uid, usage_key=f"practice:{history_sid}:0", workflow="practice",
+                            operation="setup", cost_source="reported", cost_usd_micros=19, model_calls=1))
+        s.add(P.UsageQuotaCounter(user_id=uid, feature="practice_session", period_start=P.utcnow(),
+                                 used=1, policy_version="test"))
+        if state in ("HELD", "DISPATCHING"):
+            s.add(P.UsageQuotaReservation(user_id=uid, op_key=f"practice:setup:{uid}::{key}", state="reserved",
+                                          period_start=P.utcnow(), expires_at=P.utcnow() + timedelta(hours=1),
+                                          feature="practice_session", policy_version="test"))
+            s.add(P.AiBudgetEntry(created_ts=1, budget_class="test", category="practice", operation="setup",
+                                  model="synthetic", endpoint="chat", fingerprint="c" * 64, state="unknown",
+                                  reserved_micro_usd=123, committed_micro_usd=123))
+        s.commit()
+        attempts = s.scalars(select(P.PracticeCreateAttempt).where(P.PracticeCreateAttempt.user_id == uid)).all()
+        assert sorted(a.state for a in attempts) == sorted([state, "RETIRED", "REJECTED"])
+        assert [a.open_owner for a in attempts if a.state == state] == [uid]
+        assert all(a.open_owner is None and a.binding is None for a in attempts if a.state != state)
+
+
+def _practice_snapshot(s, uid):
+    """Compare actual rows independently of the erasure inventory and service summary."""
+    snapshot = {}
+    for model in (P.PracticeCreateAttempt, P.InterviewSession, P.Interview, P.Report, P.AIUsageFact,
+                  P.UsageQuotaCounter, P.UsageQuotaReservation):
+        table = model.__table__
+        if model is P.Report:
+            condition = model.interview_id.in_(select(P.Interview.id).where(P.Interview.user_id == uid))
+        elif model is P.PracticeCreateAttempt:
+            condition = (model.user_id == uid) | (model.open_owner == uid)
+        else:
+            condition = model.user_id == uid
+        snapshot[table.name] = s.execute(select(table).where(condition).order_by(*table.primary_key.columns)).all()
+    return snapshot
+
+
+@pytest.mark.parametrize("state", ["ADMITTED", "ALLOCATED"])
+def test_practice_account_erasure_preserves_other_owner_and_is_idempotent(sf, state):
+    victim, other = _user(sf), _user(sf)
+    _practice_world(sf, victim, state)
+    _practice_world(sf, other, "ALLOCATED")
+    with sf() as s:
+        before = _practice_snapshot(s, other)
+        assert len(before["practice_create_attempts"]) == 3 and len(before["interview_sessions"]) == 1
+        assert len(before["reports"]) == len(before["interviews"]) == 1
+        assert len(before["ai_usage_facts"]) == len(before["usage_quota_counters"]) == 1
+        assert len(_practice_snapshot(s, victim)["interview_sessions"]) == int(state == "ALLOCATED")
+    service = AccountDeletionService(sf)
+    first = service.delete_account(victim)
+    assert first.sql_complete and first.deleted_rows["practice_attempts"] == 3
+    assert not service.delete_account(victim).existed
+    with sf() as s:
+        assert not any(_practice_snapshot(s, victim).values())
+        assert s.get(P.User, victim) is None and s.get(P.User, other) is not None
+        assert erasure.residual_references(s, victim) == {}
+        assert _practice_snapshot(s, other) == before
+        assert s.scalars(select(P.Report.interview_id)).all() == [before["interviews"][0].id]
+
+
+@pytest.mark.parametrize("state", ["HELD", "DISPATCHING"])
+@pytest.mark.parametrize("journal_only", [False, True])
+def test_practice_unresolved_operations_keep_account_and_accounting(sf, state, journal_only):
+    uid = _user(sf)
+    _practice_world(sf, uid, state)
+    with sf() as s:
+        runtime = s.scalars(select(P.InterviewSession)).one()
+        assert runtime.active_operation.endswith(":hold" if state == "HELD" else ":dispatch")
+        if journal_only:  # even loss of the runtime marker cannot permit erasure
+            runtime.active_operation = runtime.operation_leased_at = None
+            s.commit()
+        before = _practice_snapshot(s, uid)
+        budget = s.execute(select(P.AiBudgetEntry.__table__)).one()
+        assert budget.state == "unknown" and before["usage_quota_reservations"][0].state == "reserved"
+    with pytest.raises(DeletionIncomplete, match="practice_reconciliation"):
+        AccountDeletionService(sf, retain_privacy_requests=True).delete_account(uid, preserve_billing_reference=True)
+    with sf() as s:
+        assert s.get(P.User, uid) is not None
+        assert _practice_snapshot(s, uid) == before
+        assert s.execute(select(P.AiBudgetEntry.__table__)).one() == budget
+
+
+@pytest.mark.parametrize("mode", ["billing", "privacy"])
+def test_retention_modes_never_retain_practice_rows(sf, mode):
+    uid = _user(sf)
+    _practice_world(sf, uid, "ALLOCATED")
+    with sf() as s:
+        if mode == "billing":
+            make_row(s.connection(), Base.metadata.tables["billing_provider_links"], user_id=uid, provider_state="active")
+        else:
+            make_row(s.connection(), Base.metadata.tables["privacy_requests"], user_id=uid,
+                     subject_user_id=uid, request_type="deletion")
+        s.commit()
+    result = AccountDeletionService(sf, retain_privacy_requests=mode == "privacy").delete_account(
+        uid, preserve_billing_reference=mode == "billing")
+    assert result.user_row_remaining == (mode == "billing") and result.residual == {}
+    with sf() as s:
+        assert not any(_practice_snapshot(s, uid).values())
+        retained = erasure.residual_references(s, uid)
+        assert retained and {key.split(".")[0] for key in retained} == {
+            "billing_provider_links" if mode == "billing" else "privacy_requests"
+        }
+
+
+def test_practice_relational_deletion_rolls_back_after_sweep(sf, monkeypatch):
+    uid = _user(sf)
+    _practice_world(sf, uid, "ALLOCATED")
+    with sf() as s:
+        before = _practice_snapshot(s, uid)
+    sweep = erasure.sweep
+
+    def interrupt(s, user_id, **kwargs):
+        sweep(s, user_id, **kwargs)
+        assert not any(_practice_snapshot(s, user_id).values())
+        raise RuntimeError("interrupted after SQL removal")
+
+    monkeypatch.setattr(erasure, "sweep", interrupt)
+    with pytest.raises(RuntimeError, match="interrupted after SQL removal"):
+        AccountDeletionService(sf).delete_account(uid)
+    with sf() as s:
+        assert s.get(P.User, uid) is not None and _practice_snapshot(s, uid) == before
 
 
 # ----------------------------------------------------------------------------------------------------------------- the whole schema, one account

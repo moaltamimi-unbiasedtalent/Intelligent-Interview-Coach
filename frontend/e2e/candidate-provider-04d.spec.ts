@@ -10,7 +10,8 @@ import { MockWorld } from "./journey/mockWorld";
  * the same generic "temporarily unavailable" as a passing outage; a keyless stack must now say, in the candidate's language, that AI is not configured, and say so in the mode indicator.
  *
  *   keyless       : no AI credential on the stack (the original defect's environment). Expected copy: states.aiNotConfigured, mode not_configured.
- *   provider_down : a configured provider that fails this time. Expected copy: states.aiProviderUnavailable (try again), nothing duplicated.
+ *   provider_down : transient mock refusal permits same-key retry. The local stack fails after dispatch,
+ *                   so Practice must show the support link and keep the original attempt on hold.
  *
  * mocked (always on in CI): every variant, every language.  real: only the variant the stack was started with (scripts/e2e/journey_stack.py run --variant keyless|provider_down).
  */
@@ -51,6 +52,10 @@ for (const variant of FAILURE_VARIANTS) {
       test.info().annotations.push({ type: "evidence", description: `${MODE_LABEL}; variant ${variant}` });
       const L: JourneyLocale = locale;
       const want = expectations(variant);
+      const held = MODE === "real" && variant === "provider_down";
+      const practiceCopy = held ? "support.contactCta" : want.key;
+      const nextCreate = () => page.waitForResponse(r =>
+        r.request().method() === "POST" && new URL(r.url()).pathname.endsWith("/interviews"));
       const world = new MockWorld();
       world.provider = variant === "keyless" ? "not_configured" : "down";
       if (MODE === "mocked") await world.install(page);
@@ -84,31 +89,52 @@ for (const variant of FAILURE_VARIANTS) {
 
       await test.step(`[${MODE}/${L}] START INTERVIEW fails once with the accurate copy, claims nothing and starts nothing`, async () => {
         const before = api.createKeys.length;
+        const first = nextCreate();
         await startInterviewFromOpportunity(page, env, result.opportunityId);
-        await expect(page.getByRole("alert").filter({ hasText: T(L, want.key) })).toBeVisible();
+        const refusal = await first;
+        expect(refusal.status()).toBe(held ? 409 : 503);
+        const reason = held ? "practice_setup_outcome_uncertain" : variant === "keyless" ? "ai_not_configured" : "ai_provider_unavailable";
+        expect((await refusal.json()).error.code).toBe(reason);
+        await expect(page.getByRole("alert").filter({ hasText: T(L, practiceCopy) })).toBeVisible();
         // THE REGRESSION: the defect showed the generic "temporarily unavailable" (and the generic start error) for a keyless stack.
         await expect(page.getByText(T(L, "states.serviceUnavailable"))).toHaveCount(0);
         await expect(page.getByText(T(L, want.other))).toHaveCount(0);
         await expect(page).not.toHaveURL(/session=/);                                              // no success claimed: still on setup
         await expect(page.getByRole("heading", { level: 1, name: FIXTURES.interview.questions[0] })).toHaveCount(0);
-        // No silent retry: one click made exactly one request (a short settle so a delayed automatic retry would show).
-        await page.waitForTimeout(600);
+        // Check the count after the UI settles and again after leaving setup.
+        await expect(page.getByRole("button", { name: T(L, "practice.start"), exact: true })).toBeEnabled();
         expect(api.createKeys.length - before).toBe(1);
       });
 
-      await test.step(`[${MODE}/${L}] pressing Start again re-sends the SAME idempotency key (one setup, never two)`, async () => {
+      await test.step(`[${MODE}/${L}] explicit Start uses a new admission only after definitive keyless refusal`, async () => {
         const before = api.createKeys.length;
-        await page.getByRole("button", { name: T(L, "practice.start") }).click();
+        const start = page.getByRole("button", { name: T(L, "practice.start"), exact: true });
+        if (held) {
+          expect(api.createKeys[0]).toMatch(/^practice-setup:[0-9a-f]{32}$/);
+          await start.click();
+          await expect(page.getByRole("alert").getByRole("link", { name: T(L, practiceCopy) })).toHaveAttribute("href", "/support");
+          await expect(start).toBeEnabled();
+          expect(api.createKeys).toHaveLength(1);
+          return;
+        }
+        const retry = nextCreate();
+        await start.click();
+        expect((await retry).status()).toBe(503);
         await expect(page.getByRole("alert").filter({ hasText: T(L, want.key) })).toBeVisible();
         expect(api.createKeys.length - before).toBe(1);
         const [first, second] = api.createKeys.slice(-2);
-        expect(first).toBeTruthy();
-        expect(second).toBe(first);
+        expect(first).toMatch(/^practice-setup:[0-9a-f]{32}$/);
+        expect(second).toMatch(/^practice-setup:[0-9a-f]{32}$/);
+        // A keyless 503 closes the admission before allocation. A transient
+        // provider-unavailable 503 leaves the original attempt pending.
+        if (variant === "keyless") expect(second).not.toBe(first);
+        else expect(second).toBe(first);
       });
 
       await test.step(`[${MODE}/${L}] nothing was recorded as practice and no secret reached the page`, async () => {
         await page.goto("/history");
         await expect(page.getByRole("heading", { name: T(L, "history.emptyTitle") })).toBeVisible();
+        expect(api.createKeys).toHaveLength(held ? 1 : 2);
         const everything = api.bodies.join("\n") + (await page.content());
         expect(everything).not.toMatch(SECRET_SHAPES);
       });
