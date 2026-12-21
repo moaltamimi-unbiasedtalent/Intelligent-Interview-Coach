@@ -29,7 +29,7 @@ def project(db, a):
         state = "HELD"
     elif state in ("ADMITTED", "ALLOCATED"):
         runtime = db.get(InterviewSession, a.session_id) if a.session_id else None
-        if not journal.safe_pending(db, a, runtime):
+        if not journal.safe_pending(db, a, runtime, recover_expired=True):
             state = "HELD"
     elif state == "COMPLETED":
         report = db.scalar(select(Interview.id).where(

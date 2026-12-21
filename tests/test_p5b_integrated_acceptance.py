@@ -294,7 +294,9 @@ def test_the_quota_reservation_lease_keeps_a_running_operation_and_recovers_a_cr
 
 def test_the_ai_admission_dependency_runs_a_quota_heartbeat_only_while_a_reservation_is_held():
     src = (ROOT / "src/ai_protection.py").read_text()
-    assert "Heartbeat(lambda: quota.renew(scope.op_key)" in src and src.index("lease.__exit__") < src.index("quota.commit if status")
+    assert 'ownership = {"claim": scope.setup_claim} if scope.setup_claim else {}' in src
+    assert src.index("if held:") < src.index("Heartbeat(lambda: quota.renew(scope.op_key, **ownership)") < src.index("lease.__exit__")
+    assert src.index("lease.__exit__") < src.index('quota.commit if status == "succeeded" else quota.release, scope.op_key, **ownership')
 
 
 # ======================================================================== 19 employer-specific personalization (mocked and synthetic)

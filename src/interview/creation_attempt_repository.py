@@ -1,19 +1,21 @@
 """Practice creation journal. All lifecycle writes share the session transaction."""
 from __future__ import annotations
 
+from datetime import timedelta, timezone
 import hashlib
 import re
 import secrets
 
 from sqlalchemy import delete, select
 
+from src.constants import INTERVIEW_OPERATION_LEASE_SECONDS
 from src.interview.session_codec import SESSION_STATE_SCHEMA_VERSION, encode_session_data
 from src.interview.session_repository import (
     SessionConflictError, SetupOutcomeUncertainError, begin_write_transaction,
 )
 from src.persistence import InterviewSession as Runtime
 from src.persistence import PracticeCreateAttempt as Attempt
-from src.persistence import AIOperationEvent, AIUsageFact, Interview, UsageQuotaReservation, User
+from src.persistence import AIOperationEvent, AIUsageFact, Interview, UsageQuotaReservation, User, utcnow
 from src.session_manager import SessionData
 
 OPEN = {"ADMITTED", "ALLOCATED", "DISPATCHING", "HELD"}
@@ -90,7 +92,6 @@ def _setup_exposure(db, uid, key, *, creating):
     if creating and usage_quota.USAGE_QUOTAS_ENFORCED:
         # A previous reservation is never proof of ownership. Only the request
         # that took this unit may pass the fence, and only while it still owns it.
-        from src.persistence import utcnow
         claim = scope.setup_claim if scope else None
         return (claim is None or claim.row_id is None or claim.user_id != uid
                 or db.scalar(query.where(*claim.conditions(UsageQuotaReservation),
@@ -99,7 +100,21 @@ def _setup_exposure(db, uid, key, *, creating):
     return row is not None and (row.state != "released" or row.user_id != uid or row.feature != "practice_session")
 
 
-def safe_pending(db, a, runtime, *, creating=False, lease=None):
+def _valid_setup_lease(runtime, lease, *, recover_expired):
+    active, stamp = runtime.active_operation, runtime.operation_leased_at
+    if active is None:
+        return lease is None and stamp is None
+    if stamp is None or runtime.version < 2 or active != f"create@{runtime.version}":
+        return False
+    if lease is not None:
+        # Claim and dispatch also compare expiry in their conditional UPDATE.
+        return active == lease
+    if stamp.tzinfo is None:  # SQLite stores our UTC timestamps without an offset.
+        stamp = stamp.replace(tzinfo=timezone.utc)
+    return recover_expired and stamp <= utcnow() - timedelta(seconds=INTERVIEW_OPERATION_LEASE_SECONDS)
+
+
+def safe_pending(db, a, runtime, *, creating=False, lease=None, recover_expired=False):
     """ADMITTED -> ALLOCATED -> DISPATCHING is one-way. The last transition
     commits with dispatch intent, before any provider work can begin. A
     processing lease can advance the runtime fence without advancing this
@@ -133,8 +148,8 @@ def safe_pending(db, a, runtime, *, creating=False, lease=None):
     if (a.state != "ALLOCATED" or a.version != 2 or not re.fullmatch("[0-9a-f]{32}", a.session_id or "")
             or runtime.session_id != a.session_id or runtime.user_id != a.user_id
             or runtime.opportunity_id != a.opportunity_id or runtime.status != "SETUP"
-            or runtime.active_operation != lease or (runtime.operation_leased_at is None) != (lease is None)
-            or (lease is not None and (not creating or lease != f"create@{runtime.version}"))
+            or (lease is not None and not creating)
+            or not _valid_setup_lease(runtime, lease, recover_expired=recover_expired)
             or runtime.version < 1 or runtime.state_schema_version != SESSION_STATE_SCHEMA_VERSION
             or runtime.state_payload != encode_session_data(SessionData())):
         return False
@@ -149,13 +164,15 @@ def retire_pending(db, a, version):
     uid, sid = a.user_id, a.session_id
     runtime = db.get(Runtime, sid, with_for_update=True) if sid else None
     db.refresh(a, with_for_update=True)
-    if a.user_id != uid or a.version != version or a.session_id != sid or not safe_pending(db, a, runtime):
+    if (a.user_id != uid or a.version != version or a.session_id != sid
+            or not safe_pending(db, a, runtime, recover_expired=True)):
         raise SessionConflictError()
     if runtime is not None:
         removed = db.execute(delete(Runtime).where(
             Runtime.session_id == sid, Runtime.user_id == a.user_id, Runtime.version == runtime.version,
             Runtime.status == "SETUP", Runtime.idempotency_key == runtime.idempotency_key,
-            Runtime.active_operation.is_(None), Runtime.operation_leased_at.is_(None)))
+            Runtime.active_operation == runtime.active_operation,
+            Runtime.operation_leased_at == runtime.operation_leased_at))
         if removed.rowcount != 1:
             raise SessionConflictError()
     change(a, "RETIRED")
@@ -183,7 +200,7 @@ def transition(db, uid, sid, state, report_id=None):
 def require_setup(db, runtime, *, lease=None):
     """Called under the owner and runtime locks, before claim and again before dispatch."""
     a = by_session(db, runtime.user_id, runtime.session_id)
-    if not a or not safe_pending(db, a, runtime, creating=True, lease=lease):
+    if not a or not safe_pending(db, a, runtime, creating=True, lease=lease, recover_expired=True):
         raise SetupOutcomeUncertainError("Reconciliation required.")
 
 
@@ -253,12 +270,16 @@ def missing_link(db, runtime):
                 AIUsageFact.usage_key.startswith("practice:" + runtime.session_id + ":"))) is not None)
 
 
-def can_erase_owner(db, uid):
+def can_erase_owner(db, uid, *, has_journal=True):
     # Caller holds the owner lock. Lock runtimes before journal rows, as dispatch does.
     runtimes = {r.session_id: r for r in db.scalars(select(Runtime).where(
         Runtime.user_id == uid).order_by(Runtime.session_id).with_for_update())}
     if uncertain(db, uid):
         return False
+    if not has_journal:
+        # Only on a confirmed pre-0050 recovery target. Still refuse ambiguous
+        # SETUP rows, including missing bindings with usage or quota exposure.
+        return not any(missing_link(db, r) for r in runtimes.values() if r.status == "SETUP")
     attempts = db.scalars(select(Attempt).where(
         (Attempt.user_id == uid) | (Attempt.session_id.in_(runtimes.keys()))
     ).order_by(Attempt.attempt_id).with_for_update())

@@ -236,6 +236,102 @@ def _projected(c, a, eligible):
     return current
 
 
+def check_pre_dispatch_recovery(sf, monkeypatch, action):
+    """Leave a real committed lease behind, then reopen the API on the same DB."""
+    from src.interview.session_repository import DurableInterviewSessionStore, SessionConflictError
+    from src.repository import InterviewRepository
+
+    store = DurableInterviewSessionStore(sf)
+    claim = store._claim_lease
+    strategy = f._Domain.generate_strategy
+    calls = []
+
+    def interrupted(*args, **kwargs):
+        assert claim(*args, **kwargs) == "create@2"
+        raise RuntimeError("worker lost before dispatch")
+
+    def count(*args, **kwargs):
+        calls.append("strategy")
+        return strategy(*args, **kwargs)
+
+    monkeypatch.setattr(f._Domain, "generate_strategy", count)
+    with f._client(store, InterviewRepository(sf)) as c:
+        data = payload(c)
+        a = admit(c, data)
+        with monkeypatch.context() as m:
+            m.setattr(store, "_claim_lease", interrupted)
+            assert create(c, a).status_code == 500
+        live = _projected(c, a, False)
+        assert _cancel(c, live).status_code == 409
+        assert create(c, a).status_code == 409 and not calls
+    with sf() as db:
+        attempt = db.get(PracticeCreateAttempt, a["attempt_id"])
+        sid, uid = attempt.session_id, attempt.user_id
+        row = db.get(InterviewSession, sid)
+        assert attempt.state == "ALLOCATED" and row.active_operation == "create@2"
+        row.operation_leased_at = utcnow() - timedelta(days=1)
+        db.commit()
+
+    reopened = DurableInterviewSessionStore(sf)
+    with f._client(reopened, InterviewRepository(sf)) as c:
+        current = _projected(c, a, True)
+        assert current["state"] == "ALLOCATED" and "CONTINUE" in current["allowed_actions"]
+        assert not c.get(REG, headers=f.ALICE).json()["blocked"]
+        assert admit(c, data) == current
+        assert _cancel(c, current, f.BOB).status_code == 404
+        assert c.post(REG, headers=f.ALICE, json=payload(c, "2")).status_code == 409
+        assert create(c, a, {**f.CONFIG, "use_candidate_evidence": True}).status_code == 409
+        with sf() as db:
+            assert db.get(InterviewSession, sid).active_operation == "create@2"
+        assert not calls
+        if action == "retire":
+            assert _cancel(c, current).json()["state"] == "RETIRED"
+            assert create(c, a).status_code == 409 and not calls
+            with sf() as db:
+                assert db.get(InterviewSession, sid) is None
+            assert create(c, admit(c, payload(c, "2"))).json()["session_id"] != sid
+        else:
+            assert create(c, a).json()["session_id"] == sid
+            assert create(c, a).json()["session_id"] == sid
+            assert _cancel(c, current).status_code == 409
+        with pytest.raises(SessionConflictError):
+            store._begin_setup_dispatch(sid, uid, "create@2", 2)
+        assert calls == ["strategy"]
+
+
+@pytest.mark.parametrize("action", ["retry", "retire"])
+def test_expired_pre_dispatch_customer_recovery(tmp_path, monkeypatch, action):
+    store = f._store_over("sqlite:///" + str(tmp_path / "pre-dispatch.db"))
+    check_pre_dispatch_recovery(store.session_factory, monkeypatch, action)
+
+
+@pytest.mark.parametrize("fault", ["wrong_generation", "dispatch", "hold", "unstamped", "usage", "reservation"])
+def test_expiry_never_overrides_inconsistent_or_exposed_setup(env, monkeypatch, fault):
+    store, c = env
+    a = admit(c, payload(c))
+    _interrupt(store, c, a, monkeypatch)
+    with store.session_factory() as db:
+        row = db.scalar(select(InterviewSession))
+        assert row.version == 2
+        row.active_operation = {"wrong_generation": "create@1", "dispatch": "create@2:dispatch",
+                                "hold": "create@2:hold"}.get(fault, "create@2")
+        if fault != "unstamped":
+            row.operation_leased_at = utcnow() - timedelta(days=1)
+        if fault == "usage":
+            db.add(AIUsageFact(user_id=row.user_id, usage_key=f"practice:{row.session_id}:0",
+                               workflow="practice", operation="setup", model_calls=1))
+        if fault == "reservation":
+            db.add(UsageQuotaReservation(user_id=row.user_id, state="reserved", feature="practice_session",
+                                         op_key=f"practice:setup:{row.user_id}::{row.idempotency_key}",
+                                         period_start=utcnow(), expires_at=utcnow(), policy_version="test"))
+        db.commit()
+    current = _projected(c, a, False)
+    assert current["state"] == "HELD"
+    assert _cancel(c, current).status_code == 409
+    assert create(c, a).status_code == 409
+    assert _projected(c, a, False) == current
+
+
 @pytest.mark.parametrize("interruptions", [0, 1, 3])
 def test_cancel_after_restart_without_resubmitting_withdrawn_input(tmp_path, monkeypatch, interruptions):
     url = "sqlite:///" + str(tmp_path / "restart.db")

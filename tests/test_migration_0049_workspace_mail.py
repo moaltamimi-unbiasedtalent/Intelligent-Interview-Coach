@@ -67,7 +67,7 @@ def test_upgrade_preserves_rows_trigger_view_indexes_constraints_and_foreign_key
             c.execute(text("INSERT INTO email_attempts (message_type,provider,status,created_at) VALUES (:typ,'memory','captured','2020-01-01')"), {'typ':typ})
     with pytest.raises(IntegrityError), eng.begin() as c:
         c.execute(text("INSERT INTO email_attempts (message_type,provider,status,created_at) VALUES ('workspace_invitation','memory','bogus','2020-01-01')"))
-    assert assert_chain(require=(REV,)) == REV
+    assert_chain(require=(PREV, REV))  # 0049 stays in the chain as later revisions ship.
 
 
 def test_forced_failure_after_drop_rolls_back_schema_data_and_revision(tmp_path, monkeypatch):

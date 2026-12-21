@@ -87,11 +87,37 @@ class DeletionIncomplete(Exception):
         self.category = category
 
 
+def _erasure_metadata(session, recovery_revision):
+    """Only a verified, quarantined pre-journal restore may omit the 0050 table."""
+    if recovery_revision is None:
+        return P.Base.metadata
+
+    from sqlalchemy import MetaData, text
+    from src.backup_set.admission import pending_session
+
+    if (not pending_session(session)
+            or session.scalars(text("SELECT version_num FROM public.alembic_version FOR SHARE")).all() != [recovery_revision]):
+        raise DeletionIncomplete("recovery_schema")
+    if recovery_revision not in ("0048_agent_run_controls", "0049_workspace_mail_attempts"):
+        return P.Base.metadata
+    if session.scalar(text("SELECT to_regclass('public.practice_create_attempts') IS NOT NULL")):
+        raise DeletionIncomplete("recovery_schema")
+
+    # Use the same reviewed inventory for the FK sweep and both residual checks.
+    # Never infer exclusions from missing tables or mutate the live model.
+    historical = MetaData()
+    for table in P.Base.metadata.sorted_tables:
+        if table is not P.PracticeCreateAttempt.__table__:
+            table.to_metadata(historical)
+    return historical
+
+
 class AccountDeletionService:
     """Orchestrates the full cascade over one shared session factory + external stores."""
 
     def __init__(self, session_factory, *, document_store=None, agent_service=None,
-                 audit_repository=None, preparation_index=None, retain_privacy_requests: bool = False) -> None:
+                 audit_repository=None, preparation_index=None, retain_privacy_requests: bool = False,
+                 recovery_revision: str | None = None) -> None:
         self._sf = session_factory
         self._store = document_store
         self._agent = agent_service
@@ -101,6 +127,7 @@ class AccountDeletionService:
         self._index = preparation_index
         # An Admin-requested deletion keeps its own privacy request row until the job completes it (it is finalised by the job).
         self._retain_requests = retain_privacy_requests
+        self._recovery_revision = recovery_revision
 
     # -- external-resource discovery for private-file and checkpoint cleanup --
     def _collect_storage_keys(self, s, user_id: int) -> list[str]:
@@ -140,12 +167,13 @@ class AccountDeletionService:
                 successor.role = P.WORKSPACE_ROLE_OWNER
                 summary.workspaces_transferred += 1
                 if self._audit is not None:
-                    try:
-                        self._audit.record(event_type="workspace.ownership_transferred", actor_user_id=None,
-                                           target_type="workspace", target_id=str(ws.id),
-                                           context={"new_owner": str(successor.user_id), "reason": "account_deleted"})
-                    except Exception:  # noqa: BLE001 - audit is best effort here; deletion must not stall
-                        pass
+                    # The erasure transaction already owns SQLite's write lock.
+                    # Record the transfer atomically so a rollback cannot leave a false event.
+                    s.add(P.AuditEvent(
+                        event_type="workspace.ownership_transferred", actor_user_id=None,
+                        result="success", target_type="workspace", target_id=str(ws.id),
+                        context={"new_owner": str(successor.user_id), "reason": "account_deleted"},
+                    ))
             else:
                 # No successor: the workspace and every dependent row go (shared helper: one deletion path for owner and account).
                 from src.workspace_repository import purge_workspace
@@ -173,7 +201,9 @@ class AccountDeletionService:
         with self._sf() as s:
             from src.interview.creation_attempt_repository import can_erase_owner, lock_owner
             lock_owner(s, user_id)
-            if not can_erase_owner(s, user_id):
+            metadata = _erasure_metadata(s, self._recovery_revision)
+            has_journal = P.PracticeCreateAttempt.__tablename__ in metadata.tables
+            if not can_erase_owner(s, user_id, has_journal=has_journal):
                 raise DeletionIncomplete("practice_reconciliation")
             user = s.get(P.User, user_id)
             if user is None:
@@ -276,8 +306,9 @@ class AccountDeletionService:
                                    P.Report.interview_id.in_(interview_ids), summary, "reports")
             self._delete_where(s, P.Interview, P.Interview.user_id == user_id,
                                summary, "interviews")
-            self._delete_where(s, P.PracticeCreateAttempt,
-                               P.PracticeCreateAttempt.user_id == user_id, summary, "practice_attempts")
+            if has_journal:
+                self._delete_where(s, P.PracticeCreateAttempt,
+                                   P.PracticeCreateAttempt.user_id == user_id, summary, "practice_attempts")
             self._delete_where(s, P.InterviewSession,
                                P.InterviewSession.user_id == user_id, summary,
                                "interview_sessions")
@@ -402,7 +433,7 @@ class AccountDeletionService:
             # SQLite (development, tests) does not enforce foreign keys, so without this an operator or child reference would dangle after deletion.
             from src.privacy import erasure as _erasure
 
-            summary.fk_swept = _erasure.sweep(s, user_id, retain_billing=keep_billing, retain_requests=self._retain_requests)
+            summary.fk_swept = _erasure.sweep(s, user_id, metadata=metadata, retain_billing=keep_billing, retain_requests=self._retain_requests)
 
             # 7c) 05E: private files are deleted BEFORE the commit. Once the rows are gone the storage keys are gone with them, so a failure after the commit could never be
             # retried and the files would be orphaned. SQL rollback preserves those keys but cannot restore a removed file.
@@ -434,7 +465,7 @@ class AccountDeletionService:
         # --- verification of the relational erasure (05E): counts only, never content ---
         with self._sf() as s2:
             summary.user_row_remaining = s2.get(P.User, user_id) is not None
-            summary.residual = _erasure.residual_references(s2, user_id, retain_billing=keep_billing, retain_requests=self._retain_requests)
+            summary.residual = _erasure.residual_references(s2, user_id, metadata=metadata, retain_billing=keep_billing, retain_requests=self._retain_requests)
         # preparation_runs rows are removed below only after their checkpoint purge succeeded; they are reported as residual until then.
 
         # --- external resources (outside the DB txn): the checkpoint store ---
@@ -467,7 +498,7 @@ class AccountDeletionService:
                 self._index.mark(run_id, "purge_failed")
 
         with self._sf() as s3:                      # final state after the checkpoint purge (index rows of purged runs are gone)
-            summary.residual = _erasure.residual_references(s3, user_id, retain_billing=keep_billing, retain_requests=self._retain_requests)
+            summary.residual = _erasure.residual_references(s3, user_id, metadata=metadata, retain_billing=keep_billing, retain_requests=self._retain_requests)
 
         # Final audit record (actor already anonymized; log the deletion itself).
         if self._audit is not None:

@@ -323,7 +323,7 @@ def test_the_governed_lease_release_does_not_block_the_event_loop(monkeypatch):
     monkeypatch.setattr(Heartbeat, "__exit__", lambda self, *a: (slow_exit(), exits.append("exit"))[1])
     quota = SimpleNamespace(renew=lambda key: None, commit=lambda key: None, release=lambda key: None)
     monkeypatch.setattr(ai_protection, "admit", lambda *a, **k: False)
-    monkeypatch.setattr(ai_protection, "_reserve_quota", lambda *a, **k: (quota, True))
+    monkeypatch.setattr(ai_protection, "_reserve_quota", lambda *a, **k: (quota, True, None))
     monkeypatch.setattr(ai_protection, "persist_scope", lambda *a, **k: None)
     dep = ai_protection.ai_operation("career", "chat")
 

@@ -188,10 +188,38 @@ def test_account_deletion_transfers_to_an_admin_first_and_removes_dangling_acces
         assert s.scalars(select(P.WorkspaceInvitation).where(P.WorkspaceInvitation.email == "alice@x.com")).first() is None   # PII removed
         assert s.scalars(select(P.WorkspaceInvitation).where(P.WorkspaceInvitation.inviter_user_id == w.u["alice"]["uid"])).first() is None
         audit = s.scalars(select(P.AuditEvent).where(P.AuditEvent.event_type == "workspace.ownership_transferred")).all()
-        assert audit and audit[-1].context["reason"] == "account_deleted" and audit[-1].actor_user_id is None
+        assert len(audit) == 2 and {a.target_id for a in audit} == {str(wa), str(wx)}
+        for event in audit:
+            assert event.actor_user_id is None and event.target_type == "workspace"
+            assert event.context == {"reason": "account_deleted", "new_owner": str(w.u["adam"]["uid"])}
     assert w.get("max", f"/shares/resource/story/{rid}").status_code == 404
     assert w.get("adam", f"/workspaces/{wa}").json()["my_role"] == "workspace_owner"
     assert w.get("adam", f"/workspaces/{wa}").json()["capabilities"]["can_delete"] is True
+
+
+def test_failed_account_deletion_rolls_back_ownership_and_transfer_audit(team, monkeypatch):
+    from src.application.account_deletion_service import AccountDeletionService
+    from src.auth_repository import AuditRepository
+
+    w, wa, _ = team
+    sf = w.repo.session_factory
+    owner = w.u["alice"]["uid"]
+    service = AccountDeletionService(sf, audit_repository=AuditRepository(sf))
+    transfer = service._handle_owned_workspaces
+
+    def interrupt(db, uid, summary):
+        transfer(db, uid, summary)
+        db.flush()
+        assert db.get(P.Workspace, wa).owner_user_id == w.u["adam"]["uid"]
+        assert db.scalar(select(P.AuditEvent).where(P.AuditEvent.event_type == "workspace.ownership_transferred"))
+        raise RuntimeError("interrupted erasure")
+
+    monkeypatch.setattr(service, "_handle_owned_workspaces", interrupt)
+    with pytest.raises(RuntimeError, match="interrupted erasure"):
+        service.delete_account(owner)
+    with sf() as db:
+        assert db.get(P.Workspace, wa).owner_user_id == owner
+        assert db.scalar(select(P.AuditEvent).where(P.AuditEvent.event_type == "workspace.ownership_transferred")) is None
 
 
 def test_account_deletion_of_a_sole_owner_removes_the_workspace_and_every_grant(w):

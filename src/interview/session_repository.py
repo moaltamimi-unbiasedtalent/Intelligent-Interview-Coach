@@ -484,7 +484,10 @@ class DurableInterviewSessionStore:
             self._guard_setup_intent(row)
             if operation == "create" and row.status == "SETUP":
                 db.refresh(row, with_for_update=True)
-                require_setup(db, row)
+                # An expired, generation-bound lease with no dispatch intent
+                # can be reclaimed. Validate the journal and exact token first;
+                # the conditional UPDATE below still enforces the expiry.
+                require_setup(db, row, lease=row.active_operation)
             generation = row.version + 1
             lease = f"{operation}@{generation}"
             if len(lease) + len(":dispatch") > 64:
@@ -588,6 +591,8 @@ class DurableInterviewSessionStore:
             row = db.get(InterviewSession, session_id, with_for_update=True)
             if row is not None and row.user_id == user_id:
                 self._guard_setup_intent(row)
+                if row.active_operation is not None:
+                    raise SessionConflictError("An interview operation owns this session.")
                 require_removable(db, user_id, session_id, row)
                 result = db.execute(delete(InterviewSession).where(
                     InterviewSession.session_id == session_id,

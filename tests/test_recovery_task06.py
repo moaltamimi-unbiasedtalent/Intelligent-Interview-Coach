@@ -15,7 +15,7 @@ from sqlalchemy import select, text
 from src.backup_set import crypto, engine as E, erasure as X, qualified as Q
 from src.backup_set.admission import pending
 from src.backup_set.fixture import build_synthetic_environment
-from src.persistence import (AIUsageFact, AgentRunControl, AiBudgetControl, AiBudgetEntry, PreparationRun, User,
+from src.persistence import (AIUsageFact, AgentRunControl, AiBudgetControl, AiBudgetEntry, PracticeCreateAttempt, PreparationRun, User,
                              make_engine, make_session_factory)
 
 # TEST FIXTURES ONLY: never operator keys, approvals, receipts or production limits.
@@ -23,7 +23,7 @@ KEY = b'b' * 32
 LEDGER_KEY = b'l' * 32
 MASTER = base64.b64encode(b'm' * 32).decode()
 RELEASE = dict(application_sha='a'*40, manifest_sha256='b'*64, budget_policy_version=2, recovery_policy_version=1,
-               migration_head='0049_workspace_mail_attempts', prompt_assets_sha256='c'*64, language_activation_sha256='d'*64)
+               migration_head='0050_practice_create_attempts', prompt_assets_sha256='c'*64, language_activation_sha256='d'*64)
 
 
 @pytest.fixture
@@ -51,6 +51,11 @@ def environment(tmp_path):
         s.add_all([AiBudgetControl(scope_key='global',held_micro_usd=0,requests=0,killed=False),
                    AiBudgetControl(scope_key='class:production',held_micro_usd=200,requests=1,killed=False),
                    AiBudgetControl(scope_key='cat:production:agent',held_micro_usd=200,requests=1,killed=False)])
+        # A retired admission remains a replay tombstone until account erasure.
+        for user in users[:2]:
+            s.add(PracticeCreateAttempt(attempt_id=f"{user.id:032x}", user_id=user.id,
+                                        nonce_hash=f"{user.id:064x}", origin="practice",
+                                        state="RETIRED", version=3))
         from src.persistence import EmailAttempt
         s.add_all([EmailAttempt(message_type=kind, provider='memory', status='captured') for kind in ('workspace_invitation', 'ownership_transfer')])
         s.add(AiBudgetEntry(created_ts=1,budget_class='production',category='agent',operation='agent',model='synthetic-only',
@@ -118,6 +123,9 @@ def test_real_postgresql_encrypted_roundtrip_and_historical_accounting_hold(envi
     try:
         assert pending(sf)
         with sf() as s:
+            assert s.execute(select(PracticeCreateAttempt.user_id, PracticeCreateAttempt.state,
+                                    PracticeCreateAttempt.version).order_by(PracticeCreateAttempt.user_id)).all() == [
+                (1, "RETIRED", 3), (2, "RETIRED", 3)]
             assert s.scalar(select(AiBudgetControl.killed).where(AiBudgetControl.scope_key=='global')) is True
             assert s.scalar(select(AiBudgetEntry.reserved_micro_usd))==200
             assert s.scalar(select(AiBudgetEntry.committed_micro_usd))==0
@@ -221,6 +229,7 @@ def test_deleted_account_is_not_resurrected_and_nonidentifying_money_survives(en
             assert c.execute(text("SELECT held_micro_usd FROM ai_budget_controls WHERE scope_key='class:production'")).scalar()==200
             assert c.execute(text('SELECT COUNT(*) FROM ai_budget_entries')).scalar()==1
             assert c.execute(text('SELECT COUNT(*) FROM users WHERE id=2')).scalar()==1
+            assert c.execute(text('SELECT user_id, state FROM practice_create_attempts')).all() == [(2, "RETIRED")]
         assert len(list((e.root/'restored'/'documents').iterdir()))==2
     finally:engine.dispose()
 
@@ -280,6 +289,7 @@ def test_postgresql_erasure_rewrite_produces_new_sealed_set_and_retains_original
         with engine.connect() as c:
             assert c.execute(text('SELECT count(*) FROM users WHERE id=1')).scalar()==0
             assert c.execute(text('SELECT count(*) FROM checkpoints')).scalar()==1
+            assert c.execute(text('SELECT user_id, state FROM practice_create_attempts')).all() == [(2, "RETIRED")]
         assert Q.money_fingerprint(args['target_database_url'])==Q.money_fingerprint(e.url)
     finally:engine.dispose()
 
@@ -323,7 +333,7 @@ def test_recovery_quarantine_blocks_private_api_and_queued_worker_jobs(environme
     finally:engine.dispose()
 
 
-@pytest.mark.parametrize('old_revision', ['0047_workspace_ownership_transfers', '0048_agent_run_controls'])
+@pytest.mark.parametrize('old_revision', ['0047_workspace_ownership_transfers', '0048_agent_run_controls', '0049_workspace_mail_attempts'])
 def test_controlled_older_revision_upgrade_requires_explicit_flag_on_new_target(environment, old_revision):
     e=environment
     old_url=e.database('old_source')
@@ -340,10 +350,11 @@ def test_controlled_older_revision_upgrade_requires_explicit_flag_on_new_target(
     with pytest.raises(E.SetError,match='controlled_upgrade_required'):restore(e)
     result,args=restore(e,upgrade_to_head=True)
     assert result.ok and E.schema_revision(old_url)==old_revision
-    assert E.schema_revision(args['target_database_url'])=='0049_workspace_mail_attempts'
+    assert E.schema_revision(args['target_database_url'])=='0050_practice_create_attempts'
     restored_engine = make_engine(args['target_database_url'])
     try:
         with restored_engine.connect() as c:
+            assert c.scalar(text("SELECT count(*) FROM practice_create_attempts")) == 0
             assert c.execute(text("SELECT message_type, provider, status FROM email_attempts")).all() == [('password_reset', 'memory', 'captured')]
             definition = c.execute(text("SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE conrelid='email_attempts'::regclass AND conname='ck_email_attempts_type'")).scalar_one()
             assert 'workspace_invitation' in definition and 'ownership_transfer' in definition
@@ -386,23 +397,186 @@ def test_exact_operator_cli_roundtrip_uses_only_explicit_private_environment(env
     assert e.url not in output and 'synthetic-not-a-provider-credential' not in output and base64.b64encode(KEY).decode() not in output
 
 
-def test_historical_0048_release_restores_only_with_matching_release(environment):
+@pytest.mark.parametrize("old_revision", ["0048_agent_run_controls", "0049_workspace_mail_attempts"])
+def test_historical_release_restores_only_with_matching_release(environment, old_revision):
     e = environment
     old_url = e.database('old_release')
     e.source = build_synthetic_environment(e.root / 'old-release', use_alembic=True, database_url=old_url,
-                                           migration_revision='0048_agent_run_controls')
+                                           migration_revision=old_revision)
     e.url = old_url
-    old_release = {**RELEASE, 'migration_head': '0048_agent_run_controls'}
+    old_release = {**RELEASE, 'migration_head': old_revision}
     assert backup(e, release=old_release).ok
     with pytest.raises(E.SetError, match='recovery_release_mismatch'):
         restore(e)
     result, args = restore(e, expected_release=old_release)
     assert result.ok
-    assert E.schema_revision(args['target_database_url']) == '0048_agent_run_controls'
+    assert E.schema_revision(args['target_database_url']) == old_revision
     assert pending(make_session_factory(make_engine(args['target_database_url'])))
 
 
-def test_current_schema_cannot_be_backed_up_as_an_older_release(environment):
-    old_release = {**RELEASE, 'migration_head': '0048_agent_run_controls'}
+@pytest.mark.parametrize("old_revision", ["0048_agent_run_controls", "0049_workspace_mail_attempts"])
+@pytest.mark.parametrize("upgrade", [False, True])
+def test_historical_recovery_reapplies_post_backup_erasure(environment, old_revision, upgrade):
+    e = environment
+    e.url = e.database("historical")
+    e.source = build_synthetic_environment(e.root / "historical", use_alembic=True,
+                                           database_url=e.url, migration_revision=old_revision)
+    release = RELEASE if upgrade else {**RELEASE, "migration_head": old_revision}
+    assert backup(e, release=release).ok
+    money = Q.money_fingerprint(e.url)
+    X.record_deletion(e.ledger, 1, datetime.now(timezone.utc))
+    result, args = restore(e, expected_release=release, upgrade_to_head=upgrade)
+    assert result.ok and result.details["erasure"]["accounts_erased"] == 1
+    target = args["target_database_url"]
+    assert E.schema_revision(target) == release["migration_head"]
+    assert Q.money_fingerprint(target) == money
+    engine = make_engine(target)
+    try:
+        assert pending(make_session_factory(engine))
+        with engine.connect() as c:
+            assert c.scalar(text("SELECT count(*) FROM users WHERE id=1")) == 0
+            assert c.scalar(text("SELECT count(*) FROM users WHERE id=2")) == 1
+            assert c.scalar(text("SELECT to_regclass('public.practice_create_attempts') IS NOT NULL")) is upgrade
+        assert (e.root / "restored" / "RECOVERY_VERIFIED.json").is_file()
+    finally:
+        engine.dispose()
+
+
+def test_historical_erasure_requires_matching_quarantined_target(environment):
+    from src.application.account_deletion_service import AccountDeletionService, DeletionIncomplete
+
+    e = environment
+    old = "0049_workspace_mail_attempts"
+    e.url = e.database("historical")
+    e.source = build_synthetic_environment(e.root / "historical", use_alembic=True,
+                                           database_url=e.url, migration_revision=old)
+    engine = make_engine(e.url)
+    try:
+        # Even with an exact historical schema, ordinary databases are ineligible.
+        sf = make_session_factory(engine)
+        with pytest.raises(DeletionIncomplete, match="recovery_schema"):
+            AccountDeletionService(sf, recovery_revision=old).delete_account(1)
+        with sf() as db:
+            assert db.get(User, 1) is not None
+    finally:
+        engine.dispose()
+
+    release = {**RELEASE, "migration_head": old}
+    assert backup(e, release=release).ok
+    result, args = restore(e, expected_release=release)
+    assert result.ok
+    engine = make_engine(args["target_database_url"])
+    try:
+        sf = make_session_factory(engine)
+        assert pending(sf)
+        with pytest.raises(DeletionIncomplete, match="recovery_schema"):
+            AccountDeletionService(sf, recovery_revision="0048_agent_run_controls").delete_account(1)
+        with sf() as db:
+            assert db.get(User, 1) is not None
+    finally:
+        engine.dispose()
+
+
+@pytest.mark.parametrize("replace", [True, False])
+def test_recovery_rejects_unique_owner_index(environment, replace):
+    with environment.engine.begin() as c:
+        if replace:
+            c.execute(text("DROP INDEX ix_practice_create_attempts_user_id"))
+            c.execute(text("CREATE UNIQUE INDEX ix_practice_create_attempts_user_id ON practice_create_attempts (user_id)"))
+        else:
+            c.execute(text("CREATE UNIQUE INDEX unexpected_single_owner ON practice_create_attempts (user_id)"))
+    with pytest.raises(E.SetError, match="recovery_schema_unsupported"):
+        backup(environment)
+    assert not (environment.root / "set").exists()
+
+
+@pytest.mark.parametrize("ddl", [
+    pytest.param("CREATE UNIQUE INDEX extra_owner ON practice_create_attempts (user_id, origin)",
+                 id="owner-origin"),
+    pytest.param("CREATE UNIQUE INDEX extra_owner ON practice_create_attempts ((user_id::bigint))",
+                 id="owner-expression"),
+    pytest.param("CREATE UNIQUE INDEX extra_owner ON practice_create_attempts (origin) WHERE user_id = 1",
+                 id="partial"),
+    pytest.param("ALTER TABLE practice_create_attempts ADD CONSTRAINT extra_owner UNIQUE (user_id, origin)",
+                 id="extra-constraint"),
+])
+def test_recovery_rejects_unreviewed_practice_uniqueness(environment, ddl):
+    with environment.engine.begin() as c:
+        c.execute(text(ddl))
+    with pytest.raises(E.SetError, match="recovery_schema_unsupported"):
+        backup(environment)
+    assert not (environment.root / "set").exists()
+
+
+def test_recovered_retired_owner_can_admit_again_in_rollback_only_drill(environment):
+    from src.api.schemas.interview import PracticeAdmission
+    from src.application.practice_attempt_service import admit, discover
+
+    assert backup(environment).ok
+    result, args = restore(environment)
+    assert result.ok
+    engine = make_engine(args["target_database_url"])
+    try:
+        # Exercise the restored constraint below the API in a transaction that
+        # never releases quarantine or commits an admission to the target.
+        with engine.connect() as c:
+            tx = c.begin()
+            sf = make_session_factory(c)
+            assert pending(sf)
+            assert c.scalar(text("SELECT count(*) FROM practice_create_attempts WHERE user_id=1 AND state='RETIRED'")) == 1
+            snapshot = discover(sf, 1, None)
+            assert not snapshot["blocked"] and not snapshot["attempts"]
+            body = PracticeAdmission(origin="practice", request_id="practice-setup:" + "6"*32,
+                                     fingerprint="d"*64, revision=snapshot["revision"])
+            assert admit(sf, 1, body)["state"] == "ADMITTED"
+            assert c.scalar(text("SELECT count(*) FROM practice_create_attempts WHERE user_id=1 AND open_owner=1 AND state='ADMITTED'")) == 1
+            tx.rollback()
+            assert pending(sf)
+            assert c.scalar(text("SELECT count(*) FROM practice_create_attempts WHERE user_id=1")) == 1
+    finally:
+        engine.dispose()
+
+
+@pytest.mark.parametrize("old_revision", ["0048_agent_run_controls", "0049_workspace_mail_attempts"])
+def test_current_schema_cannot_be_backed_up_as_an_older_release(environment, old_revision):
+    old_release = {**RELEASE, 'migration_head': old_revision}
     with pytest.raises(E.SetError, match='recovery_release_schema_incompatible'):
         backup(environment, release=old_release)
+
+
+@pytest.mark.parametrize("damage", [
+    "ALTER TABLE practice_create_attempts DROP CONSTRAINT uq_practice_open",
+    "ALTER TABLE practice_create_attempts DROP CONSTRAINT uq_practice_admission",
+    "ALTER TABLE practice_create_attempts DROP CONSTRAINT uq_practice_runtime",
+    "ALTER TABLE practice_create_attempts DROP CONSTRAINT ck_practice_owner",
+    "ALTER TABLE practice_create_attempts ALTER COLUMN nonce_hash DROP NOT NULL",
+    "DROP INDEX ix_practice_create_attempts_user_id",
+    "DROP TABLE practice_create_attempts",
+    "UPDATE alembic_version SET version_num='0049_workspace_mail_attempts'",
+])
+def test_broken_or_mislabeled_practice_journal_refuses_backup(environment, damage):
+    with environment.engine.begin() as c:
+        c.execute(text(damage))
+    with pytest.raises(E.SetError, match="recovery_schema_unsupported"):
+        backup(environment)
+    assert not (environment.root / "set").exists()
+
+
+def test_recovery_keeps_held_practice_blocked(environment):
+    from src.application.practice_attempt_service import discover
+
+    with environment.sf() as db:
+        row = db.get(PracticeCreateAttempt, f"{1:032x}")
+        row.open_owner, row.state = 1, "HELD"
+        db.commit()
+    assert backup(environment).ok
+    result, args = restore(environment)
+    assert result.ok
+    engine = make_engine(args["target_database_url"])
+    try:
+        sf = make_session_factory(engine)
+        projection = discover(sf, 1, None)
+        assert pending(sf) and projection["blocked"]
+        assert [(a["state"], a["allowed_actions"]) for a in projection["attempts"]] == [("HELD", ["SUPPORT"])]
+    finally:
+        engine.dispose()

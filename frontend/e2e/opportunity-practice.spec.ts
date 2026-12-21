@@ -153,6 +153,56 @@ test("a lost response retains the original creation identity on explicit restart
   expect(keys).toEqual([keys[0], keys[0]]);
 });
 
+test("Prepare rechecks an expired pre-dispatch lease before explicit same-attempt retry", async ({ page }) => {
+  await mock(page);
+  const id = "b".repeat(32);
+  const allocated = { attempt_id: id, version: 2, state: "ALLOCATED", allowed_actions: ["CONTINUE", "RETIRE"] };
+  const writes: string[] = [];
+  let expired = false;
+  let admission: { request_id: string; fingerprint: string } | undefined;
+  await page.route(/\/api\/v1\/interviews(?:[/?]|$)/, async route => {
+    const req = route.request();
+    const path = new URL(req.url()).pathname.slice("/api/v1/interviews".length);
+    if (path === "/creation-attempts" && req.method() === "GET") {
+      const blocked = !!admission && !expired;
+      const held = { attempt_id: id, version: 2, state: "HELD", allowed_actions: ["SUPPORT"] };
+      return route.fulfill({ json: { revision: (admission ? "d" : "a").repeat(64), blocked,
+        attempts: admission ? [blocked ? held : allocated] : [] } });
+    }
+    if (req.method() !== "POST") return route.fallback();
+    writes.push(path);
+    expect(req.postDataJSON().opportunity_id).toBe(1);
+    if (path === "/creation-attempts") {
+      const body = req.postDataJSON();
+      if (admission) {
+        expect(expired).toBe(true);
+        expect(body).toMatchObject(admission);
+        return route.fulfill({ json: allocated });
+      }
+      admission = { request_id: body.request_id, fingerprint: body.fingerprint };
+      return route.fulfill({ json: { attempt_id: id, version: 1, state: "ADMITTED", allowed_actions: ["CONTINUE"] } });
+    }
+    expect(path).toBe("");
+    expect(req.headers()["idempotency-key"]).toBe("prepare-setup:" + id);
+    if (!expired) return route.abort("failed");
+    return route.fulfill({ json: { session_id: "resumed" } });
+  });
+  await page.goto("/prepare?opportunity=1");
+  await page.getByLabel("Industry or sector").fill("Software");
+  await page.getByLabel("Career level").selectOption("staff");
+  const start = page.getByRole("button", { name: /Start interview practice/ });
+  await start.press("Enter");
+  await expect(page.locator('main a[href="/support"]')).toBeVisible();
+  expect(writes).toEqual(["/creation-attempts", ""]);
+  expired = true;
+  await page.getByRole("button", { name: "Check again", exact: true }).press("Enter");
+  await expect(page.getByRole("button", { name: "Cancel", exact: true })).toBeVisible();
+  expect(writes).toEqual(["/creation-attempts", ""]);
+  await start.press("Enter");
+  await expect(page).toHaveURL(/\/practice\?session=resumed$/);
+  expect(writes).toEqual(["/creation-attempts", "", "/creation-attempts", ""]);
+});
+
 for (const mobile of [false, true]) {
   test("Prepare retires only the interrupted setup and preserves edits " + (mobile ? "mobile" : "desktop"), async ({ page }) => {
     await page.setViewportSize(mobile ? { width: 375, height: 812 } : { width: 1400, height: 900 });

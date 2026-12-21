@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { webcrypto } from "node:crypto";
@@ -39,6 +39,9 @@ describe("Practice handoff", () => {
 
     await userEvent.click(screen.getByRole("button", { name: /Start interview practice/i }));
 
+    // The click can finish before request fingerprinting and admission.
+    await waitFor(() => expect(push).toHaveBeenCalledTimes(1));
+    expect(create).toHaveBeenCalledTimes(1);
     expect(create).toHaveBeenCalledWith(
       expect.objectContaining({
         preparation_context: expect.objectContaining({ target_role: "Data Analyst", required_skills: ["SQL"] }),
@@ -66,7 +69,7 @@ describe("Practice handoff", () => {
     await userEvent.click(launch);
     await screen.findByRole("alert");
     await userEvent.click(launch);
-    expect(create).toHaveBeenCalledTimes(2);
+    await waitFor(() => expect(create).toHaveBeenCalledTimes(2));
     expect(create.mock.calls[1][1].idempotencyKey).toBe(create.mock.calls[0][1].idempotencyKey);
     view.unmount();
     expect(create.mock.calls[1][1].signal.aborted).toBe(true);
@@ -92,6 +95,7 @@ describe("Practice handoff", () => {
     await screen.findByRole("alert");
     view.rerender(<StartPracticeButton prep={{ targetRole: "Analyst" }} />);
     await userEvent.click(launch);
+    await screen.findByRole("alert");
     expect(create).toHaveBeenCalledTimes(1);
     expect(push).not.toHaveBeenCalled();
   });

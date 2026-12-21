@@ -129,6 +129,15 @@ def _job_types():
 
 
 # ======================================================================== H-PG-MULTI: job claim
+@pytest.mark.parametrize("action", ["retry", "retire"])
+def test_expired_pre_dispatch_customer_recovery(fresh_db, monkeypatch, action):
+    from src.persistence import make_session_factory
+    from tests.test_practice_attempt_recovery import check_pre_dispatch_recovery
+
+    db = fresh_db("p5b_practice", migrate=True)
+    check_pre_dispatch_recovery(make_session_factory(db.engine), monkeypatch, action)
+
+
 def test_claim_is_exclusive_across_concurrent_workers_on_postgresql(pg):
     from src.jobs.service import JobService
 
@@ -329,10 +338,12 @@ def test_head_migration_downgrade_is_fail_closed_then_clean_then_reupgrades_on_p
         s.add(u)
         s.commit()
     RB.HEAD_SEEDERS[suffix][0](db.url)
-    if suffix == "agent_run_controls":
+    if suffix in {"agent_run_controls", "practice_create_attempts"}:
+        message = ("Practice operation evidence must be preserved" if suffix == "practice_create_attempts"
+                   else "Run controls must be deliberately retired")
         before = RB.protected_fingerprint(db.url)
         refused = _alembic(db.url, "downgrade", "-1")
-        assert refused.returncode != 0 and "Run controls must be deliberately retired" in (refused.stderr + refused.stdout)
+        assert refused.returncode != 0 and message in (refused.stderr + refused.stdout)
         assert RB.protected_fingerprint(db.url) == before
         with db.engine.connect() as c:
             assert c.execute(text("SELECT version_num FROM alembic_version")).scalar() == head
