@@ -596,13 +596,13 @@ Appears in: `components/marketing/AboutContent.tsx`, `components/marketing/Marke
 
 Context: Candidate home screen: welcome, next-step cards and feature blocks.
 
-Appears in: `components/coach/HomeEntry.tsx`, `components/home/HomeFeatureBlocks.tsx`, `components/home/HomeHero.tsx`, `components/home/OpportunityEntry.tsx`, `components/home/ReturnJourney.tsx`, `components/interview/ResumablePractice.tsx`
+Appears in: `components/coach/HomeEntry.tsx`, `components/home/HomeFeatureBlocks.tsx`, `components/home/HomeHero.tsx`, `components/home/OpportunityEntry.tsx`, `components/home/ReturnJourney.tsx`, `components/interview/PracticeAttemptRecovery.tsx` and 1 more
 
 | key | English source | translation | where | hints |
 |---|---|---|---|---|
 | `home.addBackground` | Add your background | Añadir tu experiencia | `HomeEntry.tsx` |  |
 | `home.askMo` | Ask Mo | Preguntar a Mo | `HomeEntry.tsx` |  |
-| `home.continuePractice` | Continue practice | Continuar práctica | `ReturnJourney.tsx` +1 |  |
+| `home.continuePractice` | Continue practice | Continuar práctica | `ReturnJourney.tsx` +2 |  |
 | `home.continueYourPractice` | Continue your {role} practice | Continúa tu práctica de {role} | `ReturnJourney.tsx` |  |
 | `home.feat1Body` | Grounded career information and citations when needed. | Información profesional fundamentada y citas cuando hacen falta. | composed |  |
 | `home.feat1Title` | Prepare with evidence | Prepárate con evidencia | composed |  |
@@ -1428,7 +1428,7 @@ Appears in: `components/onboarding/OnboardingClient.tsx`, `components/settings/C
 
 Context: Support tickets: forms, statuses and messages.
 
-Appears in: `components/help/HelpPageContent.tsx`, `components/support/SupportHome.tsx`, `components/support/SupportTicketView.tsx`, `components/support/supportLabels.ts`
+Appears in: `components/help/HelpPageContent.tsx`, `components/interview/InterviewSessionSetup.tsx`, `components/interview/PracticeAttemptRecovery.tsx`, `components/preparation/StartPracticeButton.tsx`, `components/support/SupportHome.tsx`, `components/support/SupportTicketView.tsx` and 2 more
 
 | key | English source | translation | where | hints |
 |---|---|---|---|---|
@@ -1451,7 +1451,7 @@ Appears in: `components/help/HelpPageContent.tsx`, `components/support/SupportHo
 | `support.colSubject` | Subject | Asunto | composed |  |
 | `support.colTopic` | Topic | Tema | `SupportTicketView.tsx` |  |
 | `support.colUpdated` | Last updated | Última actualización | `SupportTicketView.tsx` |  |
-| `support.contactCta` | Contact Support | Contactar con soporte | `HelpPageContent.tsx` |  |
+| `support.contactCta` | Contact Support | Contactar con soporte | `HelpPageContent.tsx` +4 |  |
 | `support.conversation` | Conversation | Conversación | `SupportTicketView.tsx` |  |
 | `support.created` | Your request was sent. Reference: {ref} | Tu solicitud se envió. Referencia: {ref} | `SupportHome.tsx` |  |
 | `support.description` | Tell us what went wrong or what you need. Your request goes to the Ask4Mo support team and the conversation stays on this page. | Cuéntanos qué ha fallado o qué necesitas. Tu solicitud llega al equipo de soporte de Ask4Mo y la conversación se queda en esta página. | `SupportHome.tsx` |  |
@@ -1629,7 +1629,7 @@ Appears in: `components/company/CompanyReport.tsx`, `components/company/CompanyR
 
 Context: Opportunity (private job-preparation context): list, detail, status.
 
-Appears in: `components/agent/AgentPrepareWorkspace.tsx`, `components/interview/InterviewSessionSetup.tsx`, `components/opportunities/OpportunitiesClient.tsx`, `components/opportunities/OpportunityCreate.tsx`, `components/opportunities/OpportunityHome.tsx`, `components/opportunities/OpportunityStatusBadge.tsx`
+Appears in: `components/agent/AgentPrepareWorkspace.tsx`, `components/interview/InterviewSessionSetup.tsx`, `components/interview/PracticeAttemptRecovery.tsx`, `components/opportunities/OpportunitiesClient.tsx`, `components/opportunities/OpportunityCreate.tsx`, `components/opportunities/OpportunityHome.tsx` and 4 more
 
 | key | English source | translation | where | hints |
 |---|---|---|---|---|
@@ -1674,7 +1674,7 @@ Appears in: `components/agent/AgentPrepareWorkspace.tsx`, `components/interview/
 | `opportunity.next` | Continue | Continuar | `OpportunityCreate.tsx` |  |
 | `opportunity.nextStep` | Next step | Siguiente paso | composed |  |
 | `opportunity.noReports` | No practice sessions yet. | Aún no hay sesiones de práctica. | `OpportunityHome.tsx` |  |
-| `opportunity.notFound` | This opportunity could not be found. | No se encontró esta oportunidad. | `OpportunityHome.tsx` |  |
+| `opportunity.notFound` | This opportunity could not be found. | No se encontró esta oportunidad. | `OpportunityHome.tsx` +1 |  |
 | `opportunity.notesLabel` | Notes (optional) | Notas (opcional) | `OpportunityCreate.tsx` |  |
 | `opportunity.notesPlaceholder` | Anything you want to remember about this role. | Cualquier cosa que quieras recordar sobre este puesto. | `OpportunityCreate.tsx` |  |
 | `opportunity.open` | Open | Abrir | composed |  |
@@ -1713,7 +1713,7 @@ Appears in: `components/agent/AgentPrepareWorkspace.tsx`, `components/interview/
 | `opportunity.stepReview` | Review | Revisar | composed |  |
 | `opportunity.stepRole` | Role | Puesto | composed |  |
 | `opportunity.unarchive` | Reactivate | Reactivar | `OpportunityHome.tsx` |  |
-| `opportunity.viewHistory` | View history | Ver historial | `OpportunityHome.tsx` |  |
+| `opportunity.viewHistory` | View history | Ver historial | `InterviewSessionSetup.tsx` +4 |  |
 | `opportunity.website` | Website | Sitio web | `OpportunityHome.tsx` |  |
 | `opportunity.websiteLabel` | Official website (optional) | Sitio web oficial (opcional) | `OpportunityCreate.tsx` |  |
 | `opportunity.websitePlaceholder` | acme.com | acme.com | `OpportunityCreate.tsx` | =EN |
@@ -1976,11 +1976,11 @@ Appears in: `components/opportunities/PreparationPackSection.tsx`, `components/o
 | `packUx.title` | Opportunity Preparation Pack | Paquete de preparación para una oportunidad | `PreparationPackSection.tsx` |  |
 | `packUx.unavailableNow` | Pack generation is not available for your account right now. | La generación de paquetes no está disponible para tu cuenta en este momento. | `PreparationPackSection.tsx` |  |
 
-### `practice` (105 strings)
+### `practice` (107 strings)
 
 Context: Interview practice: setup, questions, answers, evaluation, deep dive, report.
 
-Appears in: `components/interview/DeepDivePanel.tsx`, `components/interview/InterviewAnswerComposer.tsx`, `components/interview/InterviewEvaluation.tsx`, `components/interview/InterviewProgress.tsx`, `components/interview/InterviewReport.tsx`, `components/interview/InterviewSessionSetup.tsx` and 3 more
+Appears in: `components/interview/DeepDivePanel.tsx`, `components/interview/InterviewAnswerComposer.tsx`, `components/interview/InterviewEvaluation.tsx`, `components/interview/InterviewProgress.tsx`, `components/interview/InterviewReport.tsx`, `components/interview/InterviewSessionSetup.tsx` and 6 more
 
 | key | English source | translation | where | hints |
 |---|---|---|---|---|
@@ -1989,7 +1989,8 @@ Appears in: `components/interview/DeepDivePanel.tsx`, `components/interview/Inte
 | `practice.answerPlaceholder` | Take a breath. Structure it as situation → action → result… | Respira. Estructúrala como situación → acción → resultado… | `InterviewAnswerComposer.tsx` |  |
 | `practice.answerScoreLabel` | Interview Answer Score | Puntuación de la respuesta de entrevista | `InterviewEvaluation.tsx` |  |
 | `practice.answerScoreScope` | This score is practice feedback for this answer only. Your full interview receives a separate Practice Readiness score. | Esta puntuación son comentarios de práctica solo para esta respuesta. Tu entrevista completa recibe una puntuación de Preparación para la práctica aparte. | `InterviewEvaluation.tsx` |  |
-| `practice.careerLevel` | Career level | Nivel profesional | `InterviewSessionSetup.tsx` |  |
+| `practice.careerLevel` | Career level | Nivel profesional | `InterviewSessionSetup.tsx` +1 |  |
+| `practice.checkAgain` | Check again | Reintentar | `PracticeAttemptRecovery.tsx` |  |
 | `practice.customise` | Customise (optional) | Personalizar (opcional) | `InterviewSessionSetup.tsx` |  |
 | `practice.ddAnswerPlaceholder` | Answer the deeper follow-up… | Responde a la repregunta más profunda… | `DeepDivePanel.tsx` |  |
 | `practice.ddFeedbackHeading` | Deep-dive feedback | Comentarios del análisis en profundidad | `DeepDivePanel.tsx` |  |
@@ -2040,7 +2041,7 @@ Appears in: `components/interview/DeepDivePanel.tsx`, `components/interview/Inte
 | `practice.generateReport` | Generate performance review | Generar informe de desempeño | `PracticeClient.tsx` |  |
 | `practice.generatingReportBusy` | Creating your performance review… | Creando tu informe de desempeño… | `PracticeClient.tsx` |  |
 | `practice.hideOptions` | Hide options | Ocultar opciones | `InterviewSessionSetup.tsx` |  |
-| `practice.industry` | Industry or sector | Sector o industria | `InterviewSessionSetup.tsx` |  |
+| `practice.industry` | Industry or sector | Sector o industria | `InterviewSessionSetup.tsx` +1 |  |
 | `practice.industryPlaceholder` | e.g. fintech | p. ej. fintech | `InterviewSessionSetup.tsx` |  |
 | `practice.interruptedTitle` | Something interrupted your interview | Algo interrumpió tu entrevista | `PracticeClient.tsx` |  |
 | `practice.interviewComplete` | Interview complete | Entrevista completada | `PracticeClient.tsx` |  |
@@ -2049,7 +2050,7 @@ Appears in: `components/interview/DeepDivePanel.tsx`, `components/interview/Inte
 | `practice.leaveForNow` | Leave for now | Salir por ahora | `PracticeClient.tsx` |  |
 | `practice.nextQuestion` | Next question | Siguiente pregunta | `PracticeClient.tsx` |  |
 | `practice.nextStepCue` | Use the feedback below, especially what to improve and any missing evidence, to strengthen your next answer. | Usa los comentarios de abajo, sobre todo qué mejorar y las evidencias que faltaban, para reforzar tu próxima respuesta. | `InterviewEvaluation.tsx` |  |
-| `practice.numberOfQuestions` | Number of questions | Número de preguntas | `InterviewSessionSetup.tsx` |  |
+| `practice.numberOfQuestions` | Number of questions | Número de preguntas | `InterviewSessionSetup.tsx` +1 |  |
 | `practice.pause` | Pause | Pausar | `PracticeClient.tsx` |  |
 | `practice.pauseTitle` | Your interview is saved; come back any time | Tu entrevista está guardada; vuelve cuando quieras | `PracticeClient.tsx` |  |
 | `practice.preparedWithMo` | Prepared with Mo | Preparado con Mo | `PracticeClient.tsx` |  |
@@ -2071,7 +2072,7 @@ Appears in: `components/interview/DeepDivePanel.tsx`, `components/interview/Inte
 | `practice.reportSaveFailed` | Your review is ready, but saving it to your history didn't complete. You can retry from History. | Tu informe está listo, pero no se completó su guardado en tu historial. Puedes reintentarlo desde el Historial. | `InterviewReport.tsx` |  |
 | `practice.reportStrengths` | Key strengths | Fortalezas clave | `InterviewReport.tsx` +1 |  |
 | `practice.reportTitle` | Performance review | Informe de desempeño | `InterviewReport.tsx` +1 |  |
-| `practice.resumeInterview` | Resume interview | Reanudar entrevista | `PracticeClient.tsx` |  |
+| `practice.resumeInterview` | Resume interview | Reanudar entrevista | `PracticeAttemptRecovery.tsx` +1 |  |
 | `practice.resuming` | Resuming… | Reanudando… | `PracticeClient.tsx` |  |
 | `practice.reviewing` | Reviewing your answer… | Analizando tu respuesta… | composed |  |
 | `practice.reviewingAnswer` | Reviewing your answer… | Revisando tu respuesta… | `InterviewAnswerComposer.tsx` |  |
@@ -2081,13 +2082,14 @@ Appears in: `components/interview/DeepDivePanel.tsx`, `components/interview/Inte
 | `practice.sessionChangedReload` | This session changed in another tab. We reloaded the latest version. | Esta sesión cambió en otra pestaña. Recargamos la versión más reciente. | `PracticeClient.tsx` |  |
 | `practice.setupSubtitle` | Set up a practice interview. You don’t need to come from the coach. | Configura una entrevista de práctica. No necesitas venir del coach. | `InterviewSessionSetup.tsx` |  |
 | `practice.start` | Start interview | Iniciar entrevista | `InterviewSessionSetup.tsx` |  |
-| `practice.startError` | Couldn’t start the interview. Please check the details and try again. | No se pudo iniciar la entrevista. Revisa los datos e inténtalo de nuevo. | `InterviewSessionSetup.tsx` |  |
+| `practice.startAnother` | Start another interview | Iniciar entrevista | `InterviewSessionSetup.tsx` +1 |  |
+| `practice.startError` | Couldn’t start the interview. Please check the details and try again. | No se pudo iniciar la entrevista. Revisa los datos e inténtalo de nuevo. | composed |  |
 | `practice.starting` | Preparing your interview… | Preparando tu entrevista… | `InterviewSessionSetup.tsx` |  |
 | `practice.submitAnswer` | Submit answer | Enviar respuesta | `InterviewAnswerComposer.tsx` |  |
-| `practice.targetRole` | Target role | Puesto objetivo | `InterviewSessionSetup.tsx` |  |
+| `practice.targetRole` | Target role | Puesto objetivo | `InterviewSessionSetup.tsx` +1 |  |
 | `practice.targetRolePlaceholder` | e.g. Senior Product Manager | p. ej. Senior Product Manager | `InterviewSessionSetup.tsx` |  |
 | `practice.temporaryProblem` | A temporary problem occurred. | Se produjo un problema temporal. | `PracticeClient.tsx` |  |
-| `practice.title` | Practise an interview | Practicar una entrevista | `InterviewSessionSetup.tsx` |  |
+| `practice.title` | Practise an interview | Practicar una entrevista | `InterviewSessionSetup.tsx` +1 |  |
 | `practice.yourAnswer` | Your answer | Tu respuesta | composed |  |
 
 ### `progress` (27 strings)
@@ -2368,7 +2370,7 @@ Appears in: `components/agent/AgentAnswer.tsx`, `components/agent/AgentComposer.
 | `prepare.confirmRole` | Confirm role | Confirmar puesto | `PendingHumanActionCard.tsx` |  |
 | `prepare.contextTab` | Preparation | Preparación | `PrepareResponsive.tsx` |  |
 | `prepare.couldntLoadSources` | Couldn't load sources. | No se pudieron cargar las fuentes. | `SourcesClient.tsx` |  |
-| `prepare.couldntStartPractice` | Couldn't start practice. | No se pudo iniciar la práctica. | `AgentPrepareWorkspace.tsx` +1 |  |
+| `prepare.couldntStartPractice` | Couldn't start practice. | No se pudo iniciar la práctica. | `AgentPrepareWorkspace.tsx` |  |
 | `prepare.coverageComplete` | Complete | Completa | `usage.tsx` |  |
 | `prepare.coveragePartial` | Partial | Parcial | `usage.tsx` |  |
 | `prepare.daysUntilInterview` | Days until interview | Días hasta la entrevista | `PreparationTools.tsx` |  |
@@ -2453,7 +2455,7 @@ Appears in: `components/agent/AgentAnswer.tsx`, `components/agent/AgentComposer.
 | `prepare.readiness` | Readiness | Preparación | `RoleContext.tsx` |  |
 | `prepare.readinessAria` | Readiness {value} out of 100 | Preparación {value} de 100 | `RoleContext.tsx` |  |
 | `prepare.readyToPractise` | Ready to practise? | ¿Listo para practicar? | `PendingHumanActionCard.tsx` |  |
-| `prepare.readyWhenYouAre` | Ready when you are | Listo cuando quieras | `PrepareWorkspace.tsx` |  |
+| `prepare.readyWhenYouAre` | Ready when you are | Listo cuando quieras | `PrepareWorkspace.tsx` +1 |  |
 | `prepare.recommended` | recommended | recomendado | `usage.tsx` |  |
 | `prepare.reference` | Reference: {id} | Referencia: {id} | `AgentPrepareWorkspace.tsx` +2 |  |
 | `prepare.reject` | Reject | Rechazar | `PendingHumanActionCard.tsx` |  |
@@ -2545,7 +2547,7 @@ Appears in: `components/agent/AgentAnswer.tsx`, `components/agent/AgentComposer.
 
 Context: Preparation context handoff messages.
 
-Appears in: `components/agent/AgentPrepareWorkspace.tsx`, `components/documents/DocumentPicker.tsx`, `components/i18n/ConversationLanguageField.tsx`, `components/interview/InterviewSessionSetup.tsx`
+Appears in: `components/agent/AgentPrepareWorkspace.tsx`, `components/documents/DocumentPicker.tsx`, `components/i18n/ConversationLanguageField.tsx`, `components/interview/InterviewSessionSetup.tsx`, `components/preparation/StartPracticeButton.tsx`
 
 | key | English source | translation | where | hints |
 |---|---|---|---|---|
@@ -2557,7 +2559,7 @@ Appears in: `components/agent/AgentPrepareWorkspace.tsx`, `components/documents/
 | `prepctx.jobDescriptionDoc` | Select a saved job description | Seleccionar una descripción de puesto guardada | `AgentPrepareWorkspace.tsx` +1 |  |
 | `prepctx.jobDescriptionDocHelp` | Select or upload a job description to tailor your questions. It stays private. | Selecciona o sube una descripción del puesto para adaptar tus preguntas. Permanece privada. | `InterviewSessionSetup.tsx` |  |
 | `prepctx.manageDocuments` | Manage documents | Gestionar documentos | composed |  |
-| `prepctx.noneSelected` | None selected | Ninguno seleccionado | `DocumentPicker.tsx` |  |
+| `prepctx.noneSelected` | None selected | Ninguno seleccionado | `DocumentPicker.tsx` +1 |  |
 | `prepctx.pickerEmpty` | No documents in this category yet - upload one below. | Aún no hay documentos en esta categoría - sube uno abajo. | `DocumentPicker.tsx` |  |
 | `prepctx.targetRoleSection` | Target role | Puesto objetivo | `InterviewSessionSetup.tsx` |  |
 | `prepctx.uploadNew` | Upload a new document | Subir un nuevo documento | `DocumentPicker.tsx` |  |
@@ -3023,12 +3025,12 @@ Appears in: `components/plan/UsageQuotaPanel.tsx`
 
 Context: Shared words and buttons used on many screens (Save, Cancel, errors, the brand line).
 
-Appears in: `components/agent/RecentRuns.tsx`, `components/auth/AccountMenu.tsx`, `components/auth/AccountPanel.tsx`, `components/auth/SignInForm.tsx`, `components/coach/HomeEntry.tsx`, `components/documents/DocumentPicker.tsx` and 25 more
+Appears in: `components/agent/RecentRuns.tsx`, `components/auth/AccountMenu.tsx`, `components/auth/AccountPanel.tsx`, `components/auth/SignInForm.tsx`, `components/coach/HomeEntry.tsx`, `components/documents/DocumentPicker.tsx` and 26 more
 
 | key | English source | translation | where | hints |
 |---|---|---|---|---|
 | `common.appName` | Ask4Mo | Ask4Mo | `HomeHero.tsx` |  |
-| `common.cancel` | Cancel | Cancelar | `DocumentsClient.tsx` +4 |  |
+| `common.cancel` | Cancel | Cancelar | `DocumentsClient.tsx` +5 |  |
 | `common.edit` | Edit | Editar | `MemoryManager.tsx` |  |
 | `common.homeAria` | Ask4Mo - home | Ask4Mo - inicio | `Logo.tsx` |  |
 | `common.language` | Language | Idioma | `LanguageMenu.tsx` |  |
@@ -3075,7 +3077,7 @@ Appears in: `app/not-found.tsx`, `components/auth/AccountMenu.tsx`, `components/
 
 Context: Loading, empty and error state messages shown across the product.
 
-Appears in: `app/error.tsx`, `app/not-found.tsx`, `components/agent/AgentPrepareWorkspace.tsx`, `components/agent/useAgentRun.ts`, `components/auth/RegisterForm.tsx`, `components/auth/RequirePlatformAdmin.tsx` and 16 more
+Appears in: `app/error.tsx`, `app/not-found.tsx`, `components/agent/AgentPrepareWorkspace.tsx`, `components/agent/useAgentRun.ts`, `components/auth/RegisterForm.tsx`, `components/auth/RequirePlatformAdmin.tsx` and 20 more
 
 | key | English source | translation | where | hints |
 |---|---|---|---|---|
@@ -3084,15 +3086,15 @@ Appears in: `app/error.tsx`, `app/not-found.tsx`, `components/agent/AgentPrepare
 | `states.aiProviderUnavailable` | The AI service could not complete this request right now. Nothing was lost and nothing was started twice. Please try again in a moment. | El servicio de IA no pudo completar esta solicitud en este momento. No se perdió nada y nada se inició dos veces. Inténtalo de nuevo en un momento. | `AgentPrepareWorkspace.tsx` +3 |  |
 | `states.aiUsageLimit` | You’ve reached a temporary safety limit on AI-generated practice and coaching. Your saved work and history remain available. Please try again in a little while. | Has alcanzado un límite de seguridad temporal para la práctica y el coaching generados con IA. Tu trabajo guardado y tu historial siguen disponibles. Inténtalo de nuevo dentro de un rato. | `errors.ts` |  |
 | `states.backToApp` | Go to Ask4Mo | Ir a Ask4Mo | `not-found.tsx` |  |
-| `states.checkingSession` | Checking your session | Comprobando tu sesión | `RouteGuard.tsx` +1 |  |
-| `states.conflict` | This is already being processed. Please wait a moment and try again. | Esto ya se está procesando. Espera un momento e inténtalo de nuevo. | `errors.ts` |  |
+| `states.checkingSession` | Checking your session | Comprobando tu sesión | `RouteGuard.tsx` +2 |  |
+| `states.conflict` | This is already being processed. Please wait a moment and try again. | Esto ya se está procesando. Espera un momento e inténtalo de nuevo. | `PracticeAttemptRecovery.tsx` +2 |  |
 | `states.empty` | Nothing here yet. | Aún no hay nada aquí. | `ResumablePractice.tsx` |  |
 | `states.forbidden` | You don’t have access to that. | No tienes acceso a eso. | `RequirePlatformAdmin.tsx` +1 |  |
-| `states.genericError` | That request couldn’t be processed. Please try again. | No se pudo procesar la solicitud. Inténtalo de nuevo. | `useAgentRun.ts` +6 |  |
+| `states.genericError` | That request couldn’t be processed. Please try again. | No se pudo procesar la solicitud. Inténtalo de nuevo. | `useAgentRun.ts` +8 |  |
 | `states.historyRestricted` | This interview is outside the history included in your current view. It has not been deleted and is still stored. You can still export or delete your data from your account. | Esta entrevista queda fuera del historial incluido en tu vista actual. No se ha eliminado y sigue almacenada. Aún puedes exportar o eliminar tus datos desde tu cuenta. | `HistoryDetailClient.tsx` +1 |  |
 | `states.loading` | Loading | Cargando | `RequirePlatformAdmin.tsx` +6 |  |
 | `states.modelProfileNotAvailable` | That AI model profile is not available for your account. Please choose another profile. | Ese perfil de modelo de IA no está disponible para tu cuenta. Elige otro perfil. | `errors.ts` |  |
-| `states.networkError` | We couldn’t connect right now. Please check your connection and try again. | No se pudo conectar ahora mismo. Comprueba tu conexión e inténtalo de nuevo. | composed |  |
+| `states.networkError` | We couldn’t connect right now. Please check your connection and try again. | No se pudo conectar ahora mismo. Comprueba tu conexión e inténtalo de nuevo. | `PracticeAttemptRecovery.tsx` +1 |  |
 | `states.notFound` | We couldn’t find what you were looking for. | No encontramos lo que buscabas. | `not-found.tsx` +1 |  |
 | `states.offline` | You’re offline. Check your internet connection and try again. | Estás sin conexión. Comprueba tu conexión a Internet e inténtalo de nuevo. | `InviteAccept.tsx` +3 |  |
 | `states.pageNotFoundTitle` | Page not found | Página no encontrada | `not-found.tsx` |  |
@@ -3104,7 +3106,7 @@ Appears in: `app/error.tsx`, `app/not-found.tsx`, `components/agent/AgentPrepare
 | `states.serverError` | Ask4Mo hit a problem while processing that request. Please try again. | Ask4Mo tuvo un problema al procesar esa solicitud. Inténtalo de nuevo. | `error.tsx` +1 |  |
 | `states.serviceUnavailable` | Ask4Mo is temporarily unavailable. Please try again shortly. | Ask4Mo no está disponible temporalmente. Inténtalo de nuevo en breve. | `useAgentRun.ts` +1 |  |
 | `states.serviceUnreachable` | Ask4Mo can’t reach the service right now. Please try again shortly. | Ask4Mo no puede acceder al servicio en este momento. Inténtalo de nuevo en breve. | `InviteAccept.tsx` +3 |  |
-| `states.sessionExpired` | Your session has expired. Please sign in again. | Tu sesión ha caducado. Inicia sesión de nuevo. | `workspaceUi.ts` +1 |  |
+| `states.sessionExpired` | Your session has expired. Please sign in again. | Tu sesión ha caducado. Inicia sesión de nuevo. | `workspaceUi.ts` +2 |  |
 | `states.somethingWentWrong` | Something went wrong | Algo salió mal | `States.tsx` |  |
 | `states.technicalDetails` | Technical details | Detalles técnicos | `States.tsx` |  |
 | `states.usageQuotaExhausted` | You have used the AI allowance included for this period. Your saved work and history remain available. It becomes available again when the period resets. | Has utilizado la asignación de IA incluida para este periodo. Tu trabajo guardado y tu historial siguen disponibles. Volverá a estar disponible cuando se reinicie el periodo. | `errors.ts` |  |

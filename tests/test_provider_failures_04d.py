@@ -207,30 +207,121 @@ def test_a_provider_that_fails_mid_interview_leaves_a_coded_recoverable_error_wi
 
 # ------------------------------------------------------------------------------------------------------------- the failure is recorded without secrets
 def test_a_provider_failure_is_recorded_as_one_bounded_event_without_secrets(monkeypatch, caplog):
+    import hashlib
+    import json
+
+    from fastapi import Request
+
+    from src.openrouter_client import ServerError
+    from src.persistence import (
+        AIUsageFact, AiBudgetControl, AiBudgetEntry, InterviewSession, PracticeCreateAttempt,
+        UsageQuotaCounter, UsageQuotaReservation,
+    )
+
     monkeypatch.setenv("OPENROUTER_API_KEY", CANARY)
-    app, _repo, _fake, _store = _stack("provider_down")
+    app, repo, fake, _store = _stack("provider_down")
     c, ck = _user(app)
+    marker = "PRIVATE-BACKGROUND-MARKER"
+    upstream = "SYNTHETIC-UPSTREAM-SECRET"
+    body = {"configuration": {**CREATE["configuration"], "candidate_background": marker}}
+    endpoint = f"{API}/interviews"
+    registry = endpoint + "/creation-attempts"
+    key = "practice-setup:attempt-1"
+    original = fake.create_chat_completion
 
-    def provider_events() -> list[OperationalMetricEvent]:
-        # The app installs its telemetry sink over the configured database while it serves; read from whichever database it wrote to (the process-wide test database).
-        with telemetry._sf() as s:
-            return list(s.scalars(select(OperationalMetricEvent).where(OperationalMetricEvent.event_type == "provider_call",
-                                                                        OperationalMetricEvent.error_category == "ai_provider_unavailable")).all())
+    def failing_provider(**kwargs):
+        try:
+            return original(**kwargs)  # Keep the fixture's real invocation counter.
+        except ServerError:
+            raise ServerError(upstream, status_code=503, category="server") from None
 
-    assert c.post(f"{API}/interviews", json=CREATE, cookies=ck).status_code == 409
-    before = len(provider_events())
+    monkeypatch.setattr(fake, "create_chat_completion", failing_provider)
+
+    def metrics():
+        assert telemetry._sf is sink
+        with sink() as db:
+            return {row.id: row for row in db.scalars(select(OperationalMetricEvent))}
+
+    def exposure():
+        def snapshot(factory):
+            with factory() as db:
+                return tuple(db.execute(select(t).order_by(*t.primary_key.columns)).all() for t in tables)
+
+        # Both the application fixture and the process telemetry sink can own usage records.
+        tables = [model.__table__ for model in (
+            AIUsageFact, AiBudgetControl, AiBudgetEntry, UsageQuotaCounter, UsageQuotaReservation,
+        )]
+        return snapshot(repo.session_factory), snapshot(sink)
+
+    def held():
+        with repo.session_factory() as db:
+            runtime = db.scalars(select(InterviewSession)).one()
+            attempt = db.scalars(select(PracticeCreateAttempt)).one()
+            assert runtime.idempotency_key == key and runtime.active_operation.endswith(":hold")
+            assert attempt.state == "HELD" and attempt.open_owner == attempt.user_id == runtime.user_id
+            assert attempt.session_id == runtime.session_id
+            return attempt.attempt_id, attempt.version, runtime.session_id, runtime.active_operation
+
+    def refused(response):
+        assert response.status_code == 409
+        assert response.json()["error"]["code"] == "practice_setup_outcome_uncertain"
+        responses.append(response.text)
+
+    responses = []
+    # Resolve the same lazy repository used by the app without a warm-up dispatch.
+    sink = deps.get_repository(Request({"type": "http", "app": app})).session_factory
+    assert telemetry._sf is sink
+    baseline = metrics()
+    assert not fake.calls
     with caplog.at_level(logging.DEBUG):
-        r = c.post(f"{API}/interviews", json={"configuration": {**CREATE["configuration"], "candidate_background": "PRIVATE-BACKGROUND-MARKER"}}, cookies=ck)
-    assert r.status_code == 409 and r.json()["error"]["code"] == "practice_setup_outcome_uncertain"
-    rows = provider_events()
-    assert len(rows) - before == 1                                                # one failure, one event (the one provider call was not retried)
-    row = rows[-1]
-    assert (row.subsystem, row.operation, row.outcome, row.error_category, row.provider) == ("practice", "practice_strategy", "unavailable", "ai_provider_unavailable", "openrouter")
-    stored = " ".join(str(getattr(row, col.name)) for col in OperationalMetricEvent.__table__.columns)
+        first = c.post(endpoint, json=body, cookies=ck, headers={"Idempotency-Key": key})
+        assert first.request.read() and json.loads(first.request.content) == body
+        refused(first)
+        assert fake.calls == ["InterviewStrategy"]
+        observed = metrics()
+        # Identify all new provider events before inspecting the category. HTTP observations are independent.
+        provider_ids = {i for i in observed.keys() - baseline.keys() if observed[i].event_type == "provider_call"}
+        assert len(provider_ids) == 1
+        row = observed[next(iter(provider_ids))]
+        assert (row.subsystem, row.operation, row.outcome, row.error_category, row.provider) == (
+            "practice", "practice_strategy", "unavailable", "ai_provider_unavailable", "openrouter",
+        )
+        initial_hold = held()
+        initial_exposure = exposure()
+        for case in ("same", "different", "keyless", "admission", "healthy"):
+            if case == "admission":
+                status = c.get(registry, cookies=ck)
+                assert status.status_code == 200 and status.json()["blocked"]
+                responses.append(status.text)
+                admission = {
+                    "revision": status.json()["revision"], "origin": "practice",
+                    "fingerprint": hashlib.sha256(first.request.content).hexdigest(),
+                    "request_id": "practice-setup:" + "2" * 32,
+                }
+                response = c.post(registry, json=admission, cookies=ck)
+            else:
+                if case == "healthy":
+                    fake.variant = "healthy"
+                retry_key = "practice-setup:attempt-2" if case == "different" else key
+                headers = {} if case == "keyless" else {"Idempotency-Key": retry_key}
+                response = c.post(endpoint, json=body, cookies=ck, headers=headers)
+            refused(response)
+            assert fake.calls == ["InterviewStrategy"], case
+            current = metrics()
+            assert {i for i in current if current[i].event_type == "provider_call"} == {
+                i for i in observed if observed[i].event_type == "provider_call"
+            }, case
+            assert held() == initial_hold, case
+            assert exposure() == initial_exposure, case
+
+    columns = OperationalMetricEvent.__table__.columns
+    assert set(columns.keys()) <= {"id", "event_type", "subsystem", "operation", "outcome",
+                                   "duration_ms", "error_category", "provider", "occurred_at"}
+    stored = " ".join(str(getattr(current[i], col.name)) for i in current.keys() - baseline.keys() for col in columns)
     logged = " ".join(rec.getMessage() for rec in caplog.records)
-    for blob in (stored, logged, r.text):
-        assert CANARY not in blob and "PRIVATE-BACKGROUND-MARKER" not in blob and "sk-or" not in blob
-    assert set(c.name for c in OperationalMetricEvent.__table__.columns) <= {"id", "event_type", "subsystem", "operation", "outcome", "duration_ms", "error_category", "provider", "occurred_at"}
+    for blob in (stored, logged, caplog.text, *responses):
+        assert CANARY not in blob and marker not in blob and upstream not in blob and "sk-or" not in blob
+        assert not any(pattern.search(blob) for pattern in KEYSHAPES)
 
 
 # ------------------------------------------------------------------------------------------------------------- Mo: failure codes

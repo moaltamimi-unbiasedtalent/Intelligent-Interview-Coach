@@ -58,6 +58,13 @@ async function mock(page: Page, opts: { onRun?: Record<string, unknown>; onGet?:
     const json = (body: unknown, status = 200) =>
       route.fulfill({ status, contentType: "application/json", headers: { "x-request-id": "req_e2e" }, body: JSON.stringify(body) });
     if (url.includes("/capabilities")) return json(CAPS);
+    if (new URL(route.request().url()).pathname.endsWith("/interviews/creation-attempts")) {
+      if (route.request().method() === "GET") return json({ attempts: [], blocked: false, revision: "a".repeat(64) });
+      if (route.request().method() === "POST") return json({
+        attempt_id: route.request().postDataJSON().request_id.split(":")[1], version: 1,
+        state: "ADMITTED", allowed_actions: ["CONTINUE"],
+      });
+    }
     if (url.endsWith("/interviews/options")) return json({ career_levels: ["senior"], interview_types: [], deep_dive_modes: [] });
     if (url.endsWith("/agent/run")) return json(opts.onRun ?? baseRun());
     if (url.match(/\/agent\/runs\/[^/]+\/resume/)) return json(HANDOFF_APPROVED);

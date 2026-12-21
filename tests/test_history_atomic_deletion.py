@@ -27,9 +27,9 @@ from src.repository import InterviewRepository
 from src.workspace_repository import WorkspaceRepository
 from tests.test_history_idempotency import _completed_session
 
-TABLES = ('users', 'candidate_documents', 'opportunities', 'interview_sessions', 'interviews',
+TABLES = ('users', 'candidate_documents', 'opportunities', 'practice_create_attempts', 'interview_sessions', 'interviews',
           'questions', 'answers', 'reports', 'workspaces', 'workspace_memberships', 'share_grants', 'audit_events')
-STATE_TABLES = ('interview_sessions', 'interviews', 'questions', 'answers', 'reports', 'share_grants', 'audit_events')
+STATE_TABLES = ('practice_create_attempts', 'interview_sessions', 'interviews', 'questions', 'answers', 'reports', 'share_grants', 'audit_events')
 
 
 class Fixture:
@@ -122,7 +122,17 @@ class Fixture:
         assert set(prior_audits).issubset(after['audit_events'])
         # Every unrelated row remains byte-for-byte equivalent as a typed SQL projection.
         for table in STATE_TABLES[:-1]:
-            if table == 'share_grants':
+            if table == 'practice_create_attempts':
+                # The sole permitted new row fences reuse of the deleted legacy key.
+                from hashlib import sha256
+                with self.sf() as db:
+                    marker = db.scalars(select(P.PracticeCreateAttempt)).one()
+                    assert marker.nonce_hash == sha256(b"legacy:target").hexdigest()
+                    assert (marker.user_id, marker.origin, marker.state) == (self.owner, "legacy", "RETIRED")
+                    assert (marker.open_owner, marker.session_id, marker.opportunity_id,
+                            marker.binding, marker.report_id) == (None,) * 5
+                assert set(self.before[table]).issubset(after[table])
+            elif table == 'share_grants':
                 assert set(after[table]) & set(self.before[table]) == set(self.before[table]) - {
                     row for row in self.before[table] if f"'{self.rid}', 'view'" in row}
             else:
@@ -361,3 +371,28 @@ if __name__ == '__main__' and len(sys.argv) > 1 and sys.argv[1] == '--writer':
             with store.mutate(sid, int(owner)): pass
         print(json.dumps({'committed': True}))
     finally: engine.dispose()
+
+
+def test_practice_admission_single_winner_across_connections(f):
+    from tests.test_practice_attempt_concurrency import race
+    race(f.sf, f.owner)
+
+
+def test_practice_completed_survives_runtime_cleanup_until_history_deletion(f):
+    from datetime import timedelta
+    from src.application import practice_attempt_service as service
+
+    identity = "b" * 32
+    with f.sf() as db:
+        db.add(P.PracticeCreateAttempt(
+            attempt_id=identity, user_id=f.owner, origin="practice", version=4,
+            nonce_hash="a" * 64, session_id=f.sid, report_id=f.rid, state="COMPLETED"))
+        db.get(P.InterviewSession, f.sid).last_accessed_at = P.utcnow() - timedelta(days=31)
+        db.commit()
+    assert f.store.cleanup_stale_sessions(P.utcnow() - timedelta(days=30)) == 1
+    completed = service.fetch(f.sf, f.owner, identity)
+    assert completed["state"] == "COMPLETED" and completed["report_id"] == f.rid
+    assert f.delete(f.foreign).status_code == 404
+    assert service.fetch(f.sf, f.owner, identity) == completed
+    assert f.delete().status_code == 200
+    assert service.fetch(f.sf, f.owner, identity)["state"] == "RETIRED"

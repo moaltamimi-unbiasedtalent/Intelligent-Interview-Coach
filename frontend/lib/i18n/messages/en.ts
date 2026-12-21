@@ -221,6 +221,8 @@ export const messages = {
       "Ask4Mo’s interface is available in English, German, French, Spanish, Italian, Portuguese, Dutch and Russian. Your interface language, Mo’s conversation language and the dictation language are set separately in Settings. Changing a language never changes the labour-market region your evidence comes from.",
   },
   practice: {
+    checkAgain: "Check again",
+    startAnother: "Start another interview",
     title: "Practise an interview",
     yourAnswer: "Your answer",
     submitAnswer: "Submit answer",

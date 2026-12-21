@@ -211,3 +211,31 @@ class InterviewOptionsResponse(BaseModel):
     difficulty_levels: list[str] = Field(default_factory=list)
     # Backend-owned Deep Dive taxonomy so the frontend never maintains its own list.
     deep_dive_modes: list[str] = Field(default_factory=list)
+
+
+class PracticeAdmission(BaseModel):
+    model_config = {"extra": "forbid"}
+    request_id: str = Field(pattern=r"^(practice|prepare)-setup:[0-9a-f]{32}$")
+    fingerprint: str = Field(pattern=r"^[0-9a-f]{64}$")
+    revision: str = Field(pattern=r"^[0-9a-f]{64}$")
+    origin: Literal["prepare", "practice"]
+    opportunity_id: int | None = Field(default=None, ge=1)
+
+
+class AttemptRetirement(BaseModel):
+    version: int = Field(ge=1)
+
+
+class PracticeAttemptStatus(BaseModel):
+    attempt_id: str
+    state: str
+    version: int
+    allowed_actions: list[str]
+    session_id: str | None = None
+    report_id: int | None = None
+
+
+class PracticeDiscovery(BaseModel):
+    revision: str
+    blocked: bool
+    attempts: list[PracticeAttemptStatus]

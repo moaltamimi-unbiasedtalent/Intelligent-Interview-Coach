@@ -1,9 +1,12 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { useSearchParams } from "next/navigation";
+import { useResource } from "@/lib/hooks/useResource";
+import { ErrorState, LoadingState } from "@/components/ui/States";
 import { api } from "@/lib/api/client";
 import { ApiError } from "@/lib/api/errors";
-import type { CareerChatResponse } from "@/lib/api/types";
+import type { CareerChatResponse, OpportunityOverview } from "@/lib/api/types";
 import type { PrepareDraft } from "@/lib/prepareDraft";
 import { CoachActivity, CoachMessage } from "@/components/coach/CoachMessage";
 import { Button } from "@/components/ui/Button";
@@ -17,7 +20,7 @@ import { PreparationTools, type PrepContextPatch } from "./PreparationTools";
 import { RoleContext } from "./RoleContext";
 import { StageProgress } from "./StageProgress";
 import { JourneyRail } from "@/components/layout/JourneyRail";
-import { StartPracticeButton, type PrepState } from "./StartPracticeButton";
+import { OpportunityPractice, StartPracticeButton, type PrepState } from "./StartPracticeButton";
 
 interface Turn {
   id: string;
@@ -29,6 +32,50 @@ interface Turn {
 }
 
 export function PrepareWorkspace({ initialDraft }: { initialDraft?: PrepareDraft | null }) {
+  const t = useT();
+  const auth = useAuthOptional();
+  const values = useSearchParams()?.getAll("opportunity") ?? [];
+  const owner = auth?.account?.user_id;
+  // A Home goal belongs only to the initial, unscoped visit. Never replay it
+  // when a change of identity or selection remounts the workspace.
+  const [draft, setDraft] = useState(initialDraft);
+  useEffect(() => {
+    if (values.length || auth?.status !== "loading") setDraft(null);
+  }, [values.length, auth?.status]);
+
+  if (auth?.status === "loading") return <LoadingState />;
+  if (!values.length) {
+    return <Workspace key={owner ?? auth?.status} initialDraft={!auth || owner ? draft : null} />;
+  }
+  if (!owner || auth?.status !== "authenticated" || !Number.isSafeInteger(owner) || owner < 1) {
+    return <ErrorState message={t("states.checkingSession")} onRetry={auth?.refresh} />;
+  }
+  const id = Number(values[0]);
+  if (values.length !== 1 || !/^[1-9]\d*$/.test(values[0]) || !Number.isSafeInteger(id)) {
+    return <ErrorState message={t("opportunity.notFound")} />;
+  }
+  return <SelectedWorkspace key={`${owner}:${id}`} id={id} />;
+}
+
+function SelectedWorkspace({ id }: { id: number }) {
+  const t = useT();
+  const { state, reload } = useResource(async (signal) => {
+    const item = await api.opportunities.get(id, { signal });
+    if (item?.id !== id || typeof item.target_role !== "string" || !item.target_role.trim() ||
+        item.target_role.length > 200 || (item.company_name != null && typeof item.company_name !== "string")) {
+      throw new Error("Invalid opportunity response");
+    }
+    return item;
+  });
+  if (state.status === "loading") return <LoadingState />;
+  if (!state.data) {
+    return <ErrorState message={state.error?.status === 404 ? t("opportunity.notFound") : t("states.genericError")}
+                       onRetry={reload} retrying={state.retrying} />;
+  }
+  return <Workspace opportunity={state.data} />;
+}
+
+function Workspace({ initialDraft, opportunity }: { initialDraft?: PrepareDraft | null; opportunity?: OpportunityOverview }) {
   // Named `tr` (not `t`) because the turns array is mapped with a `t` element below.
   const tr = useT();
   const conversationLanguage = useAuthOptional()?.account?.conversation_language;
@@ -42,17 +89,34 @@ export function PrepareWorkspace({ initialDraft }: { initialDraft?: PrepareDraft
   const [showContext, setShowContext] = useState(!!draftOpensContext);
   const [jd, setJd] = useState("");
   const [bg, setBg] = useState("");
-  const [prep, setPrep] = useState<PrepState>({});
+  const [prep, setPrep] = useState<PrepState>({ targetRole: opportunity?.target_role });
+  const [editedRole, setEditedRole] = useState<string>();
+  const revision = useRef(0);
+  const [versionId, setVersionId] = useState(0);
+  const [includeDescription, setIncludeDescription] = useState(true);
+  // Only successful explicit submissions select a description. Editing either
+  // draft withdraws the selection, including evidence derived from that version.
+  function withdraw() {
+    setVersionId(++revision.current);
+    setPrep({});
+    setIncludeDescription(true);
+  }
+  const selected = includeDescription ? prep : {};
+  const role = editedRole ?? selected.targetRole ?? opportunity?.target_role;
+  const handoff = { ...selected, targetRole: role };
   const [busy, setBusy] = useState(false);
   const abortRef = useRef<AbortController | null>(null);
   const autoAsked = useRef(false);
 
   function patchPrep(p: PrepContextPatch) {
+    if (p.jobDescription) setIncludeDescription(true);
     setPrep((prev) => ({ ...prev, ...p }));
   }
 
   async function runQuestion(q: string) {
     if (!q || busy) return;
+    const sent = jd.trim();
+    const version = revision.current;
     setBusy(true);
     const id =
       typeof crypto !== "undefined" && crypto.randomUUID ? crypto.randomUUID() : String(Date.now());
@@ -73,7 +137,10 @@ export function PrepareWorkspace({ initialDraft }: { initialDraft?: PrepareDraft
         { signal: ctrl.signal },
       );
       setTurns((t) => t.map((x) => (x.id === id ? { ...x, status: "done", response: res } : x)));
-      if (jd.trim()) patchPrep({ jobDescription: jd.trim() });
+      if (revision.current === version && sent !== (prep.jobDescription ?? "")) {
+        withdraw();
+        if (sent) patchPrep({ jobDescription: sent });
+      }
     } catch (e) {
       if (e instanceof DOMException && e.name === "AbortError") return;
       const err = e as ApiError;
@@ -166,7 +233,7 @@ export function PrepareWorkspace({ initialDraft }: { initialDraft?: PrepareDraft
           <div className="mt-3 grid gap-3 rounded-lg border border-border bg-surface p-4">
             <div>
               <label htmlFor="ctx-jd" className="text-sm font-medium">{tr("prepare.jobDescription")} <span className="text-muted">{tr("prepare.optional")}</span></label>
-              <Textarea id="ctx-jd" value={jd} onChange={(e) => setJd(e.target.value)} placeholder={tr("prepare.pasteJobDescription")} className="mt-1 min-h-[90px]" />
+              <Textarea id="ctx-jd" value={jd} onChange={(e) => { withdraw(); setJd(e.target.value); }} placeholder={tr("prepare.pasteJobDescription")} className="mt-1 min-h-[90px]" />
             </div>
             <div>
               <label htmlFor="ctx-bg" className="text-sm font-medium">{tr("prepare.aboutYou")} <span className="text-muted">{tr("prepare.optional")}</span></label>
@@ -184,7 +251,7 @@ export function PrepareWorkspace({ initialDraft }: { initialDraft?: PrepareDraft
       <Card>
         <CardBody>
           <h3 className="text-xs font-semibold uppercase tracking-wide text-muted">{tr("prepare.targetRole")}</h3>
-          <p className="mt-1 text-sm">{prep.targetRole ? prep.targetRole : <span className="text-muted">{tr("prepare.notSetYetAnalyze")}</span>}</p>
+          <p className="mt-1 text-sm">{role ? role : <span className="text-muted">{tr("prepare.notSetYetAnalyze")}</span>}</p>
         </CardBody>
       </Card>
       {prep.strengths?.length ? (
@@ -205,26 +272,40 @@ export function PrepareWorkspace({ initialDraft }: { initialDraft?: PrepareDraft
           <p className="mt-1.5 text-sm text-muted">{tr(lastResponse.sources.length === 1 ? "prepare.sourcesBehind_one" : "prepare.sourcesBehind_other", { count: lastResponse.sources.length })}</p>
         </CardBody></Card>
       ) : null}
-      <Card>
+      {!opportunity ? <Card>
         <CardBody className="grid gap-2.5">
           <h3 className="text-xs font-semibold uppercase tracking-wide text-muted">{tr("prepare.readyWhenYouAre")}</h3>
-          <StartPracticeButton prep={prep} />
+          <StartPracticeButton prep={handoff} />
         </CardBody>
-      </Card>
+      </Card> : null}
     </>
   );
 
   return (
     <section>
-      <div className="mb-4 space-y-3"><JourneyRail current="prepare" /><StageProgress current="Prepare" /></div>
-      {prep.targetRole ? (
-        <div className="mb-5"><RoleContext data={{ role: prep.targetRole, seniority: prep.seniority || undefined }} /></div>
+      <div className="mb-4 space-y-3"><JourneyRail current="prepare" opportunityId={opportunity?.id} /><StageProgress current="Prepare" /></div>
+      {role ? (
+        <div className="mb-5"><RoleContext data={{ role, company: opportunity?.company_name ?? undefined, seniority: selected.seniority || undefined }} /></div>
+      ) : null}
+      {prep.jobDescription ? (
+        <label className="mb-4 flex min-w-0 items-start gap-2 text-sm">
+          <input type="checkbox" checked={includeDescription} onChange={(e) => setIncludeDescription(e.target.checked)} />
+          <span className="min-w-0 break-words">
+            {tr("practice.title")} · {tr("prepare.jobDescription")}
+            <span className="block max-h-32 overflow-auto whitespace-pre-wrap">{prep.jobDescription}</span>
+          </span>
+        </label>
       ) : null}
       <PrepareResponsive coach={coach} context={context} />
+      {/* Keep the attempt and explicit choices mounted across mobile tab and viewport changes. */}
+      {opportunity ? (
+        <OpportunityPractice opportunity={opportunity} prep={handoff} onRole={setEditedRole} />
+      ) : null}
       <details className="mt-8 rounded-lg border border-border bg-surface">
         <summary className="cursor-pointer px-5 py-4 font-semibold">{tr("prepare.preparationTools")}</summary>
         <div className="border-t border-border p-5">
-          <PreparationTools onContext={patchPrep} />
+          <PreparationTools onContext={patchPrep} onWithdraw={() => { withdraw(); setJd(""); }} revision={versionId}
+            isCurrent={(value) => revision.current === value} />
         </div>
       </details>
     </section>

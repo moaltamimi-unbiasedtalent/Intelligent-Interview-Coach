@@ -1459,3 +1459,21 @@ export interface RecentRunsResponse {
   runs: RecentRun[];
   limit: number;
 }
+
+export type PracticeOperation = {
+  attempt_id: string;
+  state: "ADMITTED" | "ALLOCATED" | "DISPATCHING" | "HELD" | "READY" | "COMPLETED" | "REJECTED" | "RETIRED";
+  version: number;
+  allowed_actions: string[];
+  session_id?: string;
+  report_id?: number;
+};
+
+export type PracticeSnapshot = { revision: string; blocked: boolean; attempts: PracticeOperation[] };
+export type PracticeAdmission = {
+  request_id: string;
+  origin: "practice" | "prepare";
+  fingerprint: string;
+  revision: string;
+  opportunity_id?: number;
+};

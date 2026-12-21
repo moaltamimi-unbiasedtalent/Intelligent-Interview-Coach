@@ -217,6 +217,8 @@ const it: Catalog = {
       "L’interfaccia di Ask4Mo è disponibile in inglese, tedesco, francese, spagnolo, italiano, portoghese, olandese e russo. La lingua dell’interfaccia, quella di conversazione di Mo e quella di dettatura si impostano separatamente nelle Impostazioni. Cambiare lingua non cambia mai la regione del mercato del lavoro delle tue prove.",
   },
   practice: {
+    checkAgain: "Riprova",
+    startAnother: "Avvia colloquio",
     title: "Esercitati in un colloquio",
     yourAnswer: "La tua risposta",
     submitAnswer: "Invia risposta",

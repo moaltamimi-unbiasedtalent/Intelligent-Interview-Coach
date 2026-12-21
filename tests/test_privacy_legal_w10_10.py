@@ -611,3 +611,28 @@ def test_migration_0020_fresh_from_0019_seed_constraints_and_round_trip(tmp_path
     command.downgrade(cfg(url), "0019_knowledge_admin")
     assert "privacy_requests" not in inspect(create_engine(url)).get_table_names()
     command.upgrade(cfg(url), "head")
+
+
+def test_practice_export_omits_binding_and_unresolved_account_cannot_be_erased(env):
+    from src.application.account_deletion_service import DeletionIncomplete
+    from src.persistence import PracticeCreateAttempt
+
+    uid, ck = env.user("user")
+    other, _ = env.user("user")
+    with sf(env)() as db:
+        db.add_all([
+            PracticeCreateAttempt(attempt_id="a"*32, user_id=uid, open_owner=uid,
+                                  nonce_hash="b"*64, binding="c"*64, origin="practice", state="HELD"),
+            PracticeCreateAttempt(attempt_id="d"*32, user_id=other,
+                                  nonce_hash="e"*64, origin="practice", state="RETIRED"),
+        ])
+        db.commit()
+    data = env.c.get(f"{API}/auth/account/export", cookies=ck).json()["practice_attempts"]
+    assert len(data) == 1 and data[0]["state"] == "HELD" and set(data[0]) == {"state", "created_at"}
+    service = AccountDeletionService(sf(env), preparation_index=PreparationRunIndex(sf(env)))
+    with pytest.raises(DeletionIncomplete, match="practice_reconciliation"):
+        service.delete_account(uid)
+    service.delete_account(other)
+    with sf(env)() as db:
+        assert db.get(User, uid) and db.get(PracticeCreateAttempt, "a"*32).state == "HELD"
+        assert db.get(PracticeCreateAttempt, "d"*32) is None

@@ -1,6 +1,20 @@
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { webcrypto } from "node:crypto";
+
+beforeEach(() => {
+  localStorage.clear();
+  vi.stubGlobal("crypto", webcrypto);
+  Object.defineProperty(navigator, "locks", {
+    configurable: true, value: { request: async (_name: string, _options: object, run: (lock: object) => unknown) => run({}) },
+  });
+});
+afterEach(() => {
+  vi.unstubAllGlobals();
+  Reflect.deleteProperty(navigator, "locks");
+  localStorage.clear();
+});
 
 import type { EvaluationOut, InterviewStateResponse } from "@/lib/api/types";
 
@@ -22,6 +36,9 @@ const { replace, push, iv } = vi.hoisted(() => ({
     deepDive: { start: vi.fn(), answer: vi.fn(), next: vi.fn(), return: vi.fn() },
   },
 }));
+vi.mock("@/components/auth/AuthProvider", () => ({
+  useAuthOptional: () => ({ status: "authenticated", account: { user_id: 1 } }),
+}));
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ replace, push }),
   // Tests render <PracticeClient sessionId=...> directly; the client-side param is
@@ -29,8 +46,11 @@ vi.mock("next/navigation", () => ({
   useSearchParams: () => new URLSearchParams(""),
 }));
 vi.mock("@/lib/api/client", () => ({
-  api: {
-    interviews: iv,
+  api: { auth: { me: async () => ({ user_id: 1 }) },
+    interviews: { ...iv, discover: async () => ({ revision: "a".repeat(64), attempts: [], blocked: false }),
+      admit: async ({ request_id }: { request_id: string }) => ({
+        attempt_id: request_id.split(":")[1], state: "ADMITTED", version: 1, allowed_actions: ["CONTINUE"],
+      }), },
     // Feedback controls appear beside evaluations/report; no saved rating in these tests.
     feedback: { get: () => Promise.resolve(null), submit: vi.fn(), remove: vi.fn() },
     // Practice reads capabilities to gate the optional realtime-voice entry point (P7.5).

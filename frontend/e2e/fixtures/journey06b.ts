@@ -62,6 +62,13 @@ export async function installSweepMock(page: Page, o: SweepOpts) {
     if (path === "/history/interviews" || path === "/history") return json({ interviews: [{ id: 30, target_role: "Nurse", created_at: "2026-09-01T10:00:00Z", questions: 3 }] });
     if (path === "/memory" || path.startsWith("/memory")) return json({ memories: [], items: [] });
     if (path === "/progress") return json({ interviews_completed: 1, answers_evaluated: 3, average_practice_score: 3.5, most_common_improvement_area: null, average_answer_seconds: 42, recent_interviews: [] });
+    if (new URL(route.request().url()).pathname.endsWith("/interviews/creation-attempts")) {
+      if (route.request().method() === "GET") return json({ attempts: [], blocked: false, revision: "a".repeat(64) });
+      if (route.request().method() === "POST") return json({
+        attempt_id: route.request().postDataJSON().request_id.split(":")[1], version: 1,
+        state: "ADMITTED", allowed_actions: ["CONTINUE"],
+      });
+    }
     if (path === "/interviews/options") return json({ career_levels: ["junior", "mid", "senior"], interview_types: ["behavioural"], deep_dive_modes: [] });
     if (path === "/shares/mine" || path === "/shares/with-me") return json({ shares: [] });
     if (path === "/privacy/requests") return json({ items: [], total: 0, page: 1, page_size: 20 });

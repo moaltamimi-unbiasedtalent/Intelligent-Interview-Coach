@@ -140,6 +140,66 @@ def period_bounds(period: str, now: datetime) -> tuple[datetime, datetime]:
     raise ValueError("unsupported quota period")
 
 
+@dataclass
+class SetupClaim:
+    """Private receipt for the request that actually took a Practice unit.
+
+    The row survives release. Its acquisition timestamp is stable across
+    renewals and strictly advances on reacquisition, even at the same tick.
+    Expiry governs freshness only, never ownership.
+    """
+    user_id: int
+    op_key: str
+    row_id: int | None = None
+    expires_at: datetime | None = None
+    acquired_at: datetime | None = None
+    settled: bool = False
+
+    def conditions(self, model):
+        return (model.id == self.row_id, model.user_id == self.user_id,
+                model.feature == "practice_session", model.op_key == self.op_key,
+                model.created_at == self.acquired_at, model.state == "reserved")
+
+    def settle_ready(self, db, uid, now):
+        """The generated result and its single unit must commit together."""
+        from src.persistence import UsageQuotaReservation as Reservation
+        from src.interview.session_repository import SetupOutcomeUncertainError
+
+        if uid != self.user_id or self.acquired_at is None or db.execute(
+            update(Reservation).where(*self.conditions(Reservation))
+            .values(state="committed", finalized_at=now)
+            .execution_options(synchronize_session=False)
+        ).rowcount != 1:
+            raise SetupOutcomeUncertainError("Practice quota needs reconciliation.")
+
+
+def _protected_setup(db, uid, op_key, *, cleanup):
+    """Called under the owner lock shared with dispatch. A replay never takes a new unit."""
+    from sqlalchemy import func
+    from src.persistence import InterviewSession as Runtime, PracticeCreateAttempt as Attempt
+
+    prefix = f"practice:setup:{uid}::"
+    if not op_key.startswith(prefix):
+        return False
+    key = op_key[len(prefix):]
+    if key.startswith(("practice-setup:", "prepare-setup:")):
+        origin, identity = key.split("-setup:", 1)
+        if len(identity) == 32 and db.scalar(select(Attempt.attempt_id).where(
+            Attempt.user_id == uid, Attempt.origin == origin, Attempt.attempt_id == identity,
+            Attempt.state.in_(("DISPATCHING", "HELD", "READY", "COMPLETED")),
+        )) is not None:
+            return True
+    # Older keyed sessions may predate the journal. A keyless dispatch has
+    # no durable request nonce, so cleanup conservatively defers while active.
+    matching = func.substr(Runtime.idempotency_key, 1, 48) == key
+    active = Runtime.active_operation.endswith(":dispatch") | Runtime.active_operation.endswith(":hold")
+    if cleanup:
+        matching = matching | (Runtime.idempotency_key.is_(None) & active)
+    return db.scalar(select(Runtime.session_id).where(
+        Runtime.user_id == uid, matching, (Runtime.status != "SETUP") | active,
+    )) is not None
+
+
 class UsageQuotaService:
     """Stateless per request: every decision reads the entitlement and the durable counters fresh, so a plan change applies on the next call."""
 
@@ -177,6 +237,13 @@ class UsageQuotaService:
 
     # ------------------------------------------------------------------------------------------------ admission
     def reserve(self, user_id: int, feature: str, op_key: str) -> bool:
+        return self._reserve(user_id, feature, op_key, None)
+
+    def reserve_setup(self, claim: SetupClaim) -> bool:
+        """Only a new acquisition returns True. A duplicate cannot own the unit."""
+        return self._reserve(claim.user_id, "practice_session", claim.op_key, claim)
+
+    def _reserve(self, user_id: int, feature: str, op_key: str, claim: SetupClaim | None) -> bool:
         """Reserve ONE unit for the logical operation ``op_key``. Returns False when enforcement is disabled (nothing recorded) and True when a unit is held
         (a duplicate or retry of the same ``op_key`` holds the SAME unit). Raises ``QuotaExhausted`` / ``QuotaNotConfigured`` / ``QuotaUnavailable``.
         Must be called BEFORE any provider work."""
@@ -192,20 +259,37 @@ class UsageQuotaService:
         version = self.policy().version[:24]
         try:
             with self._sf() as s:
-                existing = s.scalar(select(UsageQuotaReservation).where(UsageQuotaReservation.op_key == op_key))
+                query = select(UsageQuotaReservation).where(UsageQuotaReservation.op_key == op_key)
+                if claim is not None:
+                    from src.interview.creation_attempt_repository import lock_owner
+                    if (feature != "practice_session" or claim.row_id is not None
+                            or (claim.user_id, claim.op_key) != (user_id, op_key)):
+                        raise QuotaNotConfigured(feature)
+                    lock_owner(s, user_id)
+                    if _protected_setup(s, user_id, op_key, cleanup=False):
+                        return False
+                    query = query.with_for_update()
+                existing = s.scalar(query)
                 if existing is not None:
-                    if existing.user_id != int(user_id):
+                    if existing.user_id != int(user_id) or (claim is not None and existing.feature != feature):
                         raise QuotaNotConfigured(feature)                          # an op_key is never shared across users
                     if existing.state != "released":
-                        return True                                                  # retry/duplicate of a held or finished operation: no second unit
-                    existing.state, existing.period_start, existing.expires_at, existing.finalized_at = "reserved", start, now + RESERVATION_TTL, None
+                        return claim is None  # Duplicates may read results but never own settlement.
+                    expiry = now + RESERVATION_TTL
+                    if claim is not None:
+                        existing.created_at = max(now, _utc(existing.created_at) + timedelta(microseconds=1))
+                        expiry = max(expiry, _utc(existing.expires_at) + timedelta(microseconds=1))
+                    existing.state, existing.period_start, existing.expires_at, existing.finalized_at = "reserved", start, expiry, None
                 else:
-                    s.add(UsageQuotaReservation(op_key=op_key, user_id=int(user_id), feature=feature, period_start=start, state="reserved",
-                                                policy_version=version, created_at=now, expires_at=now + RESERVATION_TTL))
+                    existing = UsageQuotaReservation(op_key=op_key, user_id=int(user_id), feature=feature, period_start=start,
+                                                     state="reserved", policy_version=version, created_at=now, expires_at=now + RESERVATION_TTL)
+                    s.add(existing)
                     try:
                         s.flush()                                                    # the unique op_key arbitrates a concurrent duplicate
                     except IntegrityError:
                         s.rollback()
+                        if claim is not None:
+                            raise QuotaUnavailable("quota_store_unavailable")
                         return True
                 counter = self._ensure_counter(s, user_id, feature, start, version, now)
                 took = s.execute(update(UsageQuotaCounter).where(UsageQuotaCounter.id == counter, UsageQuotaCounter.used < allowance.limit)
@@ -213,7 +297,10 @@ class UsageQuotaService:
                 if took != 1:
                     s.rollback()                                                     # the reservation row is discarded with it
                     raise QuotaExhausted(feature, allowance.period, reset, now)
+                receipt = existing.id, existing.expires_at, existing.created_at
                 s.commit()
+                if claim is not None:
+                    claim.row_id, claim.expires_at, claim.acquired_at = receipt
                 return True
         except (QuotaExhausted, QuotaNotConfigured):
             raise
@@ -238,29 +325,45 @@ class UsageQuotaService:
         return s.scalar(q)
 
     # ------------------------------------------------------------------------------------------------ finalization
-    def commit(self, op_key: str) -> bool:
+    def commit(self, op_key: str, *, claim: SetupClaim | None = None) -> bool:
         """reserved -> committed (the logical operation succeeded). Idempotent; False when nothing was reserved."""
         if not USAGE_QUOTAS_ENFORCED:
             return False
-        return self._finish(op_key, "committed", give_back=False)
+        if claim is not None and claim.settled:
+            return claim.op_key == op_key  # Already committed with READY.
+        return self._finish(op_key, "committed", give_back=False, claim=claim)
 
-    def release(self, op_key: str) -> bool:
+    def release(self, op_key: str, *, claim: SetupClaim | None = None) -> bool:
         """reserved -> released and the unit is returned (the logical operation failed). Never touches the provider ledger. Idempotent."""
         if not USAGE_QUOTAS_ENFORCED:
             return False
-        return self._finish(op_key, "released", give_back=True)
+        return self._finish(op_key, "released", give_back=True, claim=claim)
 
-    def _finish(self, op_key: str, state: str, *, give_back: bool) -> bool:
+    def _finish(self, op_key: str, state: str, *, give_back: bool, claim: SetupClaim | None = None, expired_before=None) -> bool:
         from src.persistence import UsageQuotaCounter, UsageQuotaReservation
 
         now = _utc(self._now())
         try:
+            owner = None
+            if expired_before is not None:
+                with self._sf() as lookup:
+                    owner = lookup.scalar(select(UsageQuotaReservation.user_id).where(
+                        UsageQuotaReservation.op_key == op_key, UsageQuotaReservation.feature == "practice_session"))
             with self._sf() as s:
-                row = s.scalar(select(UsageQuotaReservation).where(UsageQuotaReservation.op_key == op_key))
+                if owner is not None:
+                    from src.interview.creation_attempt_repository import lock_owner
+                    lock_owner(s, owner)
+                    if _protected_setup(s, owner, op_key, cleanup=True):
+                        return False
+                row = s.scalar(select(UsageQuotaReservation).where(UsageQuotaReservation.op_key == op_key).with_for_update())
                 if row is None:
                     return False
-                moved = s.execute(update(UsageQuotaReservation).where(UsageQuotaReservation.id == row.id, UsageQuotaReservation.state == "reserved")
-                                  .values(state=state, finalized_at=now)).rowcount
+                move = update(UsageQuotaReservation).where(UsageQuotaReservation.id == row.id, UsageQuotaReservation.state == "reserved")
+                if claim is not None:
+                    move = move.where(*claim.conditions(UsageQuotaReservation))
+                if expired_before is not None and row.feature == "practice_session":
+                    move = move.where(UsageQuotaReservation.user_id == owner, UsageQuotaReservation.expires_at < expired_before)
+                moved = s.execute(move.values(state=state, finalized_at=now).execution_options(synchronize_session=False)).rowcount
                 if moved != 1:
                     return False                                                     # already finished: the transition is single-use
                 if give_back:
@@ -273,7 +376,7 @@ class UsageQuotaService:
             log.warning("usage quota finalization failed")
             return False
 
-    def renew(self, op_key: str) -> bool:
+    def renew(self, op_key: str, *, claim: SetupClaim | None = None) -> bool:
         """Extend the expiry of a reservation whose operation is still running (a lease heartbeat). Only a ``reserved`` row is renewed; a finalized one never is."""
         if not USAGE_QUOTAS_ENFORCED:
             return False
@@ -282,9 +385,16 @@ class UsageQuotaService:
         now = _utc(self._now())
         try:
             with self._sf() as s:
-                n = s.execute(update(UsageQuotaReservation).where(UsageQuotaReservation.op_key == op_key, UsageQuotaReservation.state == "reserved")
-                              .values(expires_at=now + RESERVATION_TTL)).rowcount
+                renew = update(UsageQuotaReservation).where(UsageQuotaReservation.op_key == op_key, UsageQuotaReservation.state == "reserved")
+                if claim is not None:
+                    renew = renew.where(*claim.conditions(UsageQuotaReservation))
+                expiry = now + RESERVATION_TTL
+                if claim is not None and claim.expires_at is not None:
+                    expiry = max(expiry, _utc(claim.expires_at) + timedelta(microseconds=1))
+                n = s.execute(renew.values(expires_at=expiry).execution_options(synchronize_session=False)).rowcount
                 s.commit()
+                if claim is not None and n == 1:
+                    claim.expires_at = expiry
                 return n == 1
         except Exception:  # noqa: BLE001
             return False
@@ -296,7 +406,7 @@ class UsageQuotaService:
         now = _utc(self._now())
         with self._sf() as s:
             keys = list(s.scalars(select(UsageQuotaReservation.op_key).where(UsageQuotaReservation.state == "reserved", UsageQuotaReservation.expires_at < now)))
-        return sum(1 for k in keys if self._finish(k, "released", give_back=True))
+        return sum(1 for k in keys if self._finish(k, "released", give_back=True, expired_before=now))
 
     # ------------------------------------------------------------------------------------------------ presentation
     def snapshot(self, user_id: int) -> dict:

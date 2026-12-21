@@ -1,19 +1,26 @@
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { webcrypto } from "node:crypto";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // P10B Wave 4 — Prepare/Practice integration: the standalone Practice setup carries the
 // conversation language + governed document/evidence context into the create request, and
 // selecting/uploading never auto-submits.
 
 const listDocuments = vi.fn();
+const account = vi.hoisted(() => ({ user_id: 1, conversation_language: "de" }));
 const createInterview = vi.fn();
 const options = vi.fn();
 
 vi.mock("@/lib/api/client", () => ({
   api: {
+    auth: { me: async () => account },
     documents: { list: (...a: unknown[]) => listDocuments(...a) },
-    interviews: {
+    interviews: { discover: async () => ({ revision: "a".repeat(64), attempts: [], blocked: false }),
+      admit: async ({ request_id }: { request_id: string }) => ({
+        attempt_id: request_id.split(":")[1], state: "ADMITTED", version: 1, allowed_actions: ["CONTINUE"],
+      }),
+
       create: (...a: unknown[]) => createInterview(...a),
       options: (...a: unknown[]) => options(...a),
     },
@@ -22,13 +29,42 @@ vi.mock("@/lib/api/client", () => ({
 
 // German account preference → the setup should default the interview language to German.
 vi.mock("@/components/auth/AuthProvider", () => ({
-  useAuthOptional: () => ({ account: { conversation_language: "de" }, status: "authenticated" }),
+  useAuthOptional: () => ({ account, status: "authenticated" }),
 }));
 
 import { InterviewSessionSetup } from "@/components/interview/InterviewSessionSetup";
 import { DocumentPicker } from "@/components/documents/DocumentPicker";
 
-afterEach(() => vi.clearAllMocks());
+const originalLocks = Object.getOwnPropertyDescriptor(navigator, "locks");
+
+beforeEach(() => {
+  localStorage.clear();
+  vi.stubGlobal("crypto", webcrypto);
+  const held = new Set<string>();
+  Object.defineProperty(navigator, "locks", {
+    configurable: true,
+    value: {
+      async request<T>(name: string, options: LockOptions, run: LockGrantedCallback<T>) {
+        if (!options.ifAvailable) throw new Error("Expected a nonblocking lock");
+        if (held.has(name)) return run(null);
+        held.add(name);
+        try {
+          return await run({ name, mode: "exclusive" });
+        } finally {
+          held.delete(name);
+        }
+      },
+    },
+  });
+});
+
+afterEach(() => {
+  if (originalLocks) Object.defineProperty(navigator, "locks", originalLocks);
+  else Reflect.deleteProperty(navigator, "locks");
+  vi.unstubAllGlobals();
+  localStorage.clear();
+  vi.clearAllMocks();
+});
 
 describe("Wave 4 — Practice setup carries language + governed context", () => {
   it.each([
@@ -77,12 +113,12 @@ describe("Wave 4 — Practice setup carries language + governed context", () => 
     expect(createInterview).not.toHaveBeenCalled();
 
     await user.click(start);
-    expect(createInterview).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(createInterview).toHaveBeenCalledTimes(1));
     expect(createInterview).toHaveBeenCalledWith(
       { configuration: expect.objectContaining({ target_role: "Registered Nurse", industry_or_sector: "healthcare", career_level: "mid" }) },
       { idempotencyKey: expect.stringMatching(/^practice-setup:/) },
     );
-    expect(onCreated).toHaveBeenCalledWith("recovered");
+    await waitFor(() => expect(onCreated).toHaveBeenCalledWith("recovered"));
   });
 
   it("defaults the interview language from the account and sends the full config", async () => {

@@ -19,7 +19,7 @@ from __future__ import annotations
 
 import re
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Path, Request
+from fastapi import APIRouter, Depends, Header, HTTPException, Path, Request, Response
 
 from src import constants
 from src.ai_protection import ai_operation
@@ -48,7 +48,8 @@ from src.api.schemas.interview import (
     QuestionOut,
     ReportResponse,
 )
-from src.application import history_service
+from src.application import history_service, practice_attempt_service as attempts
+from src.api.schemas.interview import AttemptRetirement, PracticeAdmission, PracticeAttemptStatus, PracticeDiscovery
 from src.application.history_access import HistoryNotAvailableError
 from src.application.model_profile_access import PRACTICE_DEFAULT_PROFILE
 from src.llm.models import effective_interview_profile, model_id
@@ -411,7 +412,10 @@ def _load_create_retry(
 ) -> InterviewStateResponse | None:
     if store.opportunity_id_for(session_id, user_id) != opportunity_id:
         raise ConflictError("The existing practice session does not match this handoff.")
-    existing = _load(store, session_id, user_id)
+    try:
+        existing = store.load_state(session_id, user_id, creation_retry=True)
+    except _STORE_ERRORS as exc:
+        raise _translate_store_error(exc) from None
     if existing.data.state != _INCOMPLETE_SETUP or existing.data.questions:
         return _state(session_id, existing)
     return None
@@ -430,6 +434,45 @@ def _run_setup(svc: InterviewApplicationService, session: SessionManager, config
     _raise_if_setup_failed(session)
 
 
+def _reconcile(response, action, *args):
+    response.headers["Cache-Control"] = "no-store"
+    try:
+        return action(*args)
+    except SessionNotFoundError:
+        raise HTTPException(404, "Not found", headers={"Cache-Control": "no-store"}) from None
+    except _STORE_ERRORS as exc:
+        raise _translate_store_error(exc) from None
+
+
+@router.get("/creation-attempts", response_model=PracticeDiscovery, response_model_exclude_none=True)
+def creation_attempts(response: Response, opportunity_id: int | None = None,
+                      store=Depends(get_session_store), user_id: int = Depends(get_current_user_id)):
+    return _reconcile(response, attempts.discover, store.session_factory, user_id, opportunity_id)
+
+
+@router.post("/creation-attempts", response_model=PracticeAttemptStatus, response_model_exclude_none=True)
+def admit_creation(body: PracticeAdmission, response: Response,
+                   store=Depends(get_session_store), user_id: int = Depends(get_current_user_id)):
+    return _reconcile(response, attempts.admit, store.session_factory, user_id, body)
+
+
+@router.get("/creation-attempts/{attempt_id}", response_model=PracticeAttemptStatus, response_model_exclude_none=True)
+def creation_status(attempt_id: str, response: Response,
+                    store=Depends(get_session_store), user_id: int = Depends(get_current_user_id)):
+    return _reconcile(response, attempts.fetch, store.session_factory, user_id, attempt_id)
+
+
+@router.post("/creation-attempts/{attempt_id}/retire", response_model=PracticeAttemptStatus, response_model_exclude_none=True)
+def retire_creation(attempt_id: str, body: AttemptRetirement, response: Response,
+                    store=Depends(get_session_store), user_id: int = Depends(get_current_user_id)):
+    return _reconcile(response, attempts.retire, store.session_factory, user_id, attempt_id, body.version)
+
+
+async def _wire_fingerprint(request: Request) -> str:
+    import hashlib
+    return hashlib.sha256(await request.body()).hexdigest()
+
+
 @router.post("", response_model=InterviewStateResponse, summary="Create an interview")
 def create_interview(
     body: CreateInterviewRequest,
@@ -437,6 +480,7 @@ def create_interview(
     svc: InterviewApplicationService = Depends(get_interview_service),
     store: DurableInterviewSessionStore = Depends(get_session_store),
     user_id: int = Depends(get_current_user_id),
+    fingerprint: str = Depends(_wire_fingerprint),
     idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
     _ai=Depends(ai_operation("practice", "setup")),
     model_policy=Depends(get_model_profile_policy),
@@ -458,6 +502,13 @@ def create_interview(
     key = (idempotency_key or "").strip()
     if len(key) > _MAX_IDEMPOTENCY_KEY:
         raise ValidationError("The idempotency key is too long.")
+    from src.interview import creation_attempt_repository as journal
+    if key.startswith(journal.PREFIXES):
+        try:
+            with store.session_factory() as db:
+                journal.check_binding(db, user_id, key, body.opportunity_id, fingerprint)
+        except _STORE_ERRORS as exc:
+            raise _translate_store_error(exc) from None
     is_handoff = key.startswith(_AGENT_HANDOFF_KEY_PREFIX)
     if is_handoff:
         body = _bind_agent_handoff(body, request, user_id, key.removeprefix(_AGENT_HANDOFF_KEY_PREFIX))
@@ -473,6 +524,7 @@ def create_interview(
         opp_service = OpportunityApplicationService(
             OpportunityRepository(repo.session_factory))
         if opp_service.get(user_id, opportunity_id) is None:
+            attempts.reject_before_allocation(store.session_factory, user_id, key, fingerprint)
             raise HTTPException(status_code=404, detail="Opportunity not found.")
 
     # On reload, the client has the approved checkpoint but may no longer have
@@ -484,7 +536,11 @@ def create_interview(
             if recovered is not None:
                 return recovered
 
-    configuration = _build_configuration(body)
+    try:
+        configuration = _build_configuration(body)
+    except ValidationError:
+        attempts.reject_before_allocation(store.session_factory, user_id, key, fingerprint)
+        raise
     # Resolve candidate-selected documents and approved evidence only when requested.
     configuration = _apply_governed_context(configuration, body, user_id=user_id, request=request, session_factory=repo.session_factory)
     configuration = _resolve_coaching_default(configuration, user_id=user_id, request=request)
@@ -503,17 +559,19 @@ def create_interview(
     try:
         svc.require_configured()
     except ConfigurationError:
+        attempts.reject_before_allocation(store.session_factory, user_id, key, fingerprint)
         raise CodedHTTPException(503, constants.AI_NOT_CONFIGURED, constants.AI_FAILURE_MESSAGES[constants.AI_NOT_CONFIGURED]) from None
 
 
+    try:
+        session_id, created = store.allocate_creation(user_id, key, opportunity_id, fingerprint)
+    except _STORE_ERRORS as exc:
+        raise _translate_store_error(exc) from None
     if key:
-        session_id, created = store.create_or_get(user_id, key, opportunity_id=opportunity_id)
         if not created:
             recovered = _load_create_retry(store, session_id, user_id, is_handoff=is_handoff, opportunity_id=opportunity_id)
             if recovered is not None:
                 return recovered
-    else:
-        session_id = store.create(user_id, opportunity_id=opportunity_id)
 
 
     try:

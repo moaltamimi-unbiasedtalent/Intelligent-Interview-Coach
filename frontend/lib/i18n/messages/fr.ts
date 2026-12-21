@@ -217,6 +217,8 @@ const fr: Catalog = {
       "L’interface d’Ask4Mo est disponible en anglais, allemand, français, espagnol, italien, portugais, néerlandais et russe. La langue d’interface, la langue de conversation de Mo et la langue de dictée se règlent séparément dans les Paramètres. Changer de langue ne change jamais la région du marché du travail de vos preuves.",
   },
   practice: {
+    checkAgain: "Réessayer",
+    startAnother: "Démarrer l’entretien",
     title: "S’entraîner à un entretien",
     yourAnswer: "Votre réponse",
     submitAnswer: "Envoyer la réponse",

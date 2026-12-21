@@ -217,6 +217,8 @@ const nl: Catalog = {
       "De interface van Ask4Mo is beschikbaar in het Engels, Duits, Frans, Spaans, Italiaans, Portugees, Nederlands en Russisch. De interfacetaal, Mo’s gesprekstaal en de dicteertaal stelt u apart in bij Instellingen. Een taalwijziging verandert nooit de arbeidsmarktregio van uw bewijs.",
   },
   practice: {
+    checkAgain: "Opnieuw proberen",
+    startAnother: "Gesprek starten",
     title: "Een sollicitatiegesprek oefenen",
     yourAnswer: "Uw antwoord",
     submitAnswer: "Antwoord versturen",

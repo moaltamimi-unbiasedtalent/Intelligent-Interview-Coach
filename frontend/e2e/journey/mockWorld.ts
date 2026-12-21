@@ -183,6 +183,13 @@ export class MockWorld {
     if (runGet && method === "GET") { const r = this.runs.get(runGet[1]); return r ? json(r) : json(MockWorld.err("not_found", "Run not found."), 404); }
 
     // ---- Practice
+    if (new URL(req.url()).pathname.endsWith("/interviews/creation-attempts")) {
+      if (req.method() === "GET") return json({ attempts: [], blocked: false, revision: "a".repeat(64) });
+      if (req.method() === "POST") return json({
+        attempt_id: req.postDataJSON().request_id.split(":")[1], version: 1,
+        state: "ADMITTED", allowed_actions: ["CONTINUE"],
+      });
+    }
     if (path === "/interviews/options")
       return json({ career_levels: ["internship", "entry", "junior", "mid", "senior", "lead", "principal", "manager", "director", "executive"],
         interview_types: ["screening", "behavioural", "technical"], difficulty_levels: ["easy", "moderate", "hard"], deep_dive_modes: ["deepen_reasoning", "challenge_assumptions"] });

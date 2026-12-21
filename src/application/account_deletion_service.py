@@ -171,6 +171,10 @@ class AccountDeletionService:
         run_ids: list[str] = []
 
         with self._sf() as s:
+            from src.interview.creation_attempt_repository import can_erase_owner, lock_owner
+            lock_owner(s, user_id)
+            if not can_erase_owner(s, user_id):
+                raise DeletionIncomplete("practice_reconciliation")
             user = s.get(P.User, user_id)
             if user is None:
                 return summary  # already gone — no-op, idempotent
@@ -272,6 +276,8 @@ class AccountDeletionService:
                                    P.Report.interview_id.in_(interview_ids), summary, "reports")
             self._delete_where(s, P.Interview, P.Interview.user_id == user_id,
                                summary, "interviews")
+            self._delete_where(s, P.PracticeCreateAttempt,
+                               P.PracticeCreateAttempt.user_id == user_id, summary, "practice_attempts")
             self._delete_where(s, P.InterviewSession,
                                P.InterviewSession.user_id == user_id, summary,
                                "interview_sessions")

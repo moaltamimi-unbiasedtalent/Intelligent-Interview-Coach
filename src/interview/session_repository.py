@@ -32,7 +32,7 @@ from dataclasses import dataclass
 from datetime import timedelta
 from typing import Any, Callable, Iterator
 
-from sqlalchemy import delete, func, select, update
+from sqlalchemy import delete, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import sessionmaker
 
@@ -242,6 +242,20 @@ class DurableInterviewSessionStore:
             db.commit()
         return session_id
 
+    def allocate_creation(self, user_id, key, opportunity_id, fingerprint):
+        from src.interview.creation_attempt_repository import allocate
+
+        def new_session():
+            now = utcnow()
+            return InterviewSession(
+                session_id=self._new_id(), user_id=user_id, idempotency_key=key or None,
+                opportunity_id=opportunity_id, state_payload=encode_session_data(SessionData()),
+                state_schema_version=SESSION_STATE_SCHEMA_VERSION, version=1,
+                status=SessionState.SETUP.value, created_at=now, updated_at=now, last_accessed_at=now)
+
+        with self._session_factory() as db:
+            return allocate(db, user_id, key, opportunity_id, fingerprint, new_session)
+
     def create_or_get(self, user_id: Any, idempotency_key: str, *,
                       opportunity_id: int | None = None) -> tuple[str, bool]:
         """Return ``(session_id, created)`` for a user-scoped idempotency key.
@@ -305,14 +319,21 @@ class DurableInterviewSessionStore:
 
     # -- read-only load -------------------------------------------------------
 
-    def load_state(self, session_id: str, user_id: Any) -> SessionManager:
+    def load_state(self, session_id: str, user_id: Any, *, creation_retry=False) -> SessionManager:
         """Load a session for READ (no save). Touches ``last_accessed_at``.
 
         Ownership enforced; unknown/foreign → ``SessionNotFoundError``.
         """
         with self._session_factory() as db:
+            if creation_retry:
+                from src.interview.creation_attempt_repository import lock_owner, require_replay
+                lock_owner(db, user_id)
             row = self._row_for(db, session_id, user_id)
+            if creation_retry:
+                db.refresh(row, with_for_update=True)
             self._guard_setup_intent(row)
+            if creation_retry:
+                require_replay(db, row)
             manager = self._manager_from_payload(row.state_payload, row.state_schema_version)
             row.last_accessed_at = utcnow()
             db.commit()
@@ -414,13 +435,21 @@ class DurableInterviewSessionStore:
     def _begin_setup_dispatch(self, session_id: str, user_id: Any, lease: str, expected_version: int) -> str:
         intent = f"{lease}:dispatch"
         with self._session_factory() as db:
+            from src.interview.creation_attempt_repository import lock_owner, require_setup
+            lock_owner(db, user_id)
+            runtime = db.get(InterviewSession, session_id, with_for_update=True)
+            if runtime is None or runtime.user_id != user_id or runtime.version != expected_version:
+                raise SessionConflictError("The operation lease changed before dispatch.")
+            require_setup(db, runtime, lease=lease)
             result = db.execute(update(InterviewSession).where(
                 InterviewSession.session_id == session_id, InterviewSession.user_id == user_id,
                 InterviewSession.version == expected_version, InterviewSession.active_operation == lease,
                 InterviewSession.operation_leased_at > utcnow() - timedelta(seconds=self._lease_seconds),
-            ).values(active_operation=intent))
+            ).values(active_operation=intent).execution_options(synchronize_session="fetch"))
             if result.rowcount != 1:
                 raise SessionConflictError("The operation lease changed before dispatch.")
+            from src.interview.creation_attempt_repository import transition
+            transition(db, user_id, session_id, "DISPATCHING")
             db.commit()
         # A commit failure or lost acknowledgement exits before yielding to the caller.
         return intent
@@ -429,7 +458,7 @@ class DurableInterviewSessionStore:
                            expected_version: int, data: SessionData) -> None:
         try:
             with self._session_factory() as db:
-                db.execute(update(InterviewSession).where(
+                held = db.execute(update(InterviewSession).where(
                     InterviewSession.session_id == session_id, InterviewSession.user_id == user_id,
                     InterviewSession.version == expected_version, InterviewSession.active_operation == lease,
                 ).values(
@@ -437,6 +466,9 @@ class DurableInterviewSessionStore:
                     state_payload=encode_session_data(data), status=self._status_of(data),
                     version=expected_version + 1, updated_at=utcnow(),
                 ))
+                if held.rowcount == 1:
+                    from src.interview.creation_attempt_repository import transition
+                    transition(db, user_id, session_id, "HELD")
                 db.commit()
         except Exception:  # noqa: BLE001 - the earlier committed intent remains a durable hold
             pass
@@ -445,9 +477,14 @@ class DurableInterviewSessionStore:
         now = utcnow()
         stale_cutoff = now - timedelta(seconds=self._lease_seconds)
         with self._session_factory() as db:
-            # Confirm ownership/existence first (indistinguishable failure otherwise).
+            if operation == "create":
+                from src.interview.creation_attempt_repository import lock_owner, require_setup
+                lock_owner(db, user_id)
             row = self._row_for(db, session_id, user_id)
             self._guard_setup_intent(row)
+            if operation == "create" and row.status == "SETUP":
+                db.refresh(row, with_for_update=True)
+                require_setup(db, row)
             generation = row.version + 1
             lease = f"{operation}@{generation}"
             if len(lease) + len(":dispatch") > 64:
@@ -520,7 +557,21 @@ class DurableInterviewSessionStore:
                     last_accessed_at=now,
                 )
             )
+            claim = None
+            if result.rowcount == 1:
+                from src.interview.creation_attempt_repository import transition
+                if lease and lease.endswith(":dispatch"):
+                    from src.ai_protection import current_scope
+                    scope = current_scope()
+                    claim = scope.setup_claim if scope else None
+                    transition(db, user_id, session_id, "READY")
+                    if claim is not None:
+                        claim.settle_ready(db, user_id, now)
+                if data.saved_report_id and data.state == SessionState.REPORT_READY:
+                    transition(db, user_id, session_id, "COMPLETED", data.saved_report_id)
             db.commit()
+            if claim is not None:
+                claim.settled = True
             if result.rowcount == 0:
                 # Either the row vanished (foreign/deleted) or another writer advanced
                 # the version. Both are surfaced as a conflict for the caller to reload.
@@ -532,9 +583,12 @@ class DurableInterviewSessionStore:
     def discard(self, session_id: str, user_id: Any) -> None:
         """Delete an owned session, preserving unresolved setup intents and holds."""
         with self._session_factory() as db:
-            row = db.get(InterviewSession, session_id)
+            from src.interview.creation_attempt_repository import lock_owner, require_removable
+            lock_owner(db, user_id)
+            row = db.get(InterviewSession, session_id, with_for_update=True)
             if row is not None and row.user_id == user_id:
                 self._guard_setup_intent(row)
+                require_removable(db, user_id, session_id, row)
                 result = db.execute(delete(InterviewSession).where(
                     InterviewSession.session_id == session_id,
                     InterviewSession.user_id == user_id,
@@ -546,6 +600,9 @@ class DurableInterviewSessionStore:
                         & ~InterviewSession.active_operation.endswith(":hold")
                     ),
                 ).execution_options(synchronize_session=False))
+                if result.rowcount == 1:
+                    from src.interview.creation_attempt_repository import retire_runtime
+                    retire_runtime(db, user_id, session_id, legacy_key=row.idempotency_key)
                 db.commit()
                 if result.rowcount == 0:
                     db.expire_all()
@@ -556,12 +613,19 @@ class DurableInterviewSessionStore:
                     raise SessionConflictError("This interview changed before it could be deleted.")
 
     def count_stale_sessions(self, before) -> int:
-        """Count idle, unleased sessions not accessed since ``before`` (dry-run)."""
+        """Preview eligible rows. Cleanup rechecks them under write locks."""
+        from src.interview.creation_attempt_repository import require_removable
+
         with self._session_factory() as db:
-            return int(db.execute(
-                select(func.count()).select_from(InterviewSession)
-                .where(InterviewSession.last_accessed_at < before, InterviewSession.active_operation.is_(None))
-            ).scalar_one())
+            count = 0
+            for row in db.scalars(select(InterviewSession).where(
+                    InterviewSession.last_accessed_at < before, InterviewSession.active_operation.is_(None))):
+                try:
+                    require_removable(db, row.user_id, row.session_id, row, lock=False)
+                except SetupOutcomeUncertainError:
+                    continue
+                count += 1
+            return count
 
     def cleanup_stale_sessions(self, before) -> int:
         """Delete stale durable runtime interview-session rows (those whose
@@ -573,15 +637,28 @@ class DurableInterviewSessionStore:
         are preserved. The caller derives ``before`` from a retention policy (e.g.
         ``constants.INTERVIEW_SESSION_RETENTION_DAYS``).
         """
-        n = self.count_stale_sessions(before)
-        if n:
-            with self._session_factory() as db:
-                db.execute(
-                    delete(InterviewSession).where(
-                        InterviewSession.last_accessed_at < before, InterviewSession.active_operation.is_(None))
-                )
-                db.commit()
-        return n
+        from src.interview.creation_attempt_repository import require_removable, retire_runtime
+        from src.persistence import User
+
+        with self._session_factory() as db:
+            begin_write_transaction(db)
+            stale = (InterviewSession.last_accessed_at < before, InterviewSession.active_operation.is_(None))
+            owners = list(db.scalars(select(InterviewSession.user_id).where(*stale).distinct().order_by(InterviewSession.user_id)))
+            removed = 0
+            for uid in owners:
+                db.scalar(select(User.id).where(User.id == uid).with_for_update())
+                expired = db.scalars(select(InterviewSession).where(
+                    *stale, InterviewSession.user_id == uid).order_by(InterviewSession.session_id).with_for_update())
+                for row in expired:
+                    try:
+                        require_removable(db, uid, row.session_id, row)
+                    except SetupOutcomeUncertainError:
+                        continue
+                    self.discard_in_transaction(db, row, uid)
+                    retire_runtime(db, uid, row.session_id, legacy_key=row.idempotency_key)
+                    removed += 1
+            db.commit()
+            return removed
 
     def list_active(self, user_id: Any) -> list[SessionSummary]:
         """Safe summaries of a user's resumable sessions (newest first).

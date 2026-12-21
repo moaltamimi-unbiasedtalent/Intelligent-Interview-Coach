@@ -69,6 +69,20 @@ def make_row(connection, table, **overrides) -> int | None:
     """Insert one row of ``table`` with every required column filled from the schema; ``overrides`` win. Returns the primary key when it is an integer."""
     allowed = _allowed_values(table)
     values = dict(overrides)
+    if table.name == "practice_create_attempts":
+        # The inventory seeds each reference separately. Only the open_owner
+        # row takes the unique active slot. Keep explicit conflicts for SQL.
+        owner = values.get("open_owner")
+        if owner is not None:
+            values.setdefault("user_id", owner)
+        values.setdefault("state", "ADMITTED" if owner is not None else "RETIRED")
+        values.setdefault("origin", "practice")
+        values.setdefault("attempt_id", f"{next(_COUNTER):032x}")
+        values.setdefault("nonce_hash", f"{next(_COUNTER):064x}")
+        if owner is not None:
+            values.setdefault("binding", f"{next(_COUNTER):064x}")
+        else:
+            values.setdefault("version", 2)
     for col in table.columns:
         if col.name in values:
             continue
