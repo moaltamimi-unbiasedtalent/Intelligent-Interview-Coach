@@ -4,6 +4,7 @@ from argparse import Namespace
 import json
 from pathlib import Path
 import runpy
+from time import monotonic as stdlib_monotonic, sleep as stdlib_sleep
 from types import SimpleNamespace
 import pytest
 import hashlib
@@ -350,8 +351,12 @@ def edge_harness(monkeypatch, tmp_path):
         browser_summary={"passed": True}, on_probe=None, on_browser=None,
     )
     monkeypatch.setattr(Q, "READINESS_ATTEMPTS", 4)
-    monkeypatch.setattr(Q.time, "monotonic", lambda: h.clock)
-    monkeypatch.setattr(Q.time, "sleep", lambda seconds: setattr(h, "clock", h.clock + seconds))
+    # Other threads using time.sleep must never spend the simulated edge budget.
+    clock = SimpleNamespace(
+        monotonic=lambda: h.clock,
+        sleep=lambda seconds: setattr(h, "clock", h.clock + seconds),
+    )
+    monkeypatch.setattr(Q, "time", clock)
 
     def context(_protocol):
         def load(*, cadata):
@@ -642,6 +647,18 @@ def test_actual_tls_context_trusts_only_disposable_ca_in_memory(monkeypatch, tmp
     assert not check.out.exists() and "synthetic.invalid" not in json.dumps(check.summary)
 
 
+
+
+def test_edge_clock_is_private_to_qualifier(edge_harness):
+    import time
+
+    # A consumer resolving these functions during the test must get the originals.
+    assert time.monotonic is stdlib_monotonic
+    assert time.sleep is stdlib_sleep
+    assert Q.remaining(.5) == .5
+    Q.time.sleep(.3)
+    assert edge_harness.clock == .3
+    assert Q.remaining(.5) == .2
 
 
 def test_loopback_commands_and_curl_share_remaining_budget(edge_harness):
