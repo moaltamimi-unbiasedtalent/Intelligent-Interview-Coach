@@ -585,7 +585,7 @@ def get_sharing_service(
     # loader returns a BOUNDED VIEW projection — a share never bypasses owner scoping and
     # never exposes internal state (usage/prompts/secrets). Interview report + story only;
     # preparation_summary is PLANNED (not in the operational allowlist).
-    from src.application.report_export import build_json_export
+    from src.application.report_export import build_workspace_report_view
     from src.application.sharing_service import SharingService
     from src.documents.repository import StoryRepository
 
@@ -617,8 +617,7 @@ def get_sharing_service(
 
     def _report_owns(resource_id: str, owner_user_id: int) -> bool:
         # W12.4D-P2-B: a NEW share can only be created for an interview the OWNER may currently access (a restricted one is refused exactly like a
-        # missing one). Existing grants are deliberately unchanged here: ``_report_load`` below is not window-limited (documented product-policy
-        # ambiguity; the rights of existing external recipients are not silently altered).
+        # missing one). Existing grants are checked again at read time by ``_report_load`` below.
         try:
             window = history_policy.window_for(owner_user_id)
             found = repo.get_interview(owner_user_id, int(resource_id), window) if window is not None else repo.get_interview(owner_user_id, int(resource_id))
@@ -641,9 +640,8 @@ def get_sharing_service(
             return None
         if detail is None:
             return None
-        # Safe, bounded VIEW projection (no usage/prompt/internal state — same guard the
-        # owner's own export uses).
-        return build_json_export(detail)
+        # Apply the same report-level boundary to existing and newly consented grants.
+        return build_workspace_report_view(detail)
 
     return SharingService(
         workspaces=workspaces, audit=audit,
