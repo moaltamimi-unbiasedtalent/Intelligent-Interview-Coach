@@ -138,7 +138,9 @@ class RoleRepository:
         if row is None:
             return None
         out = dict(row)
-        out["aliases"] = [r["alias"] for r in self._conn.execute("SELECT alias FROM occupation_aliases WHERE occupation_code=?", (code,))]
+        out["aliases"] = [r["alias"] for r in self._conn.execute(
+            "SELECT alias FROM occupation_aliases WHERE occupation_code=? AND source_id=? "
+            "AND trim(source_id) <> ''", (code, row["source_id"]))]
         out["tasks"] = [r["task"] for r in self._conn.execute("SELECT task FROM occupation_tasks WHERE occupation_code=?", (code,))]
         out["skills"] = [dict(r) for r in self._conn.execute("SELECT skill, skill_type FROM occupation_skills WHERE occupation_code=?", (code,))]
         out["knowledge"] = [r["knowledge"] for r in self._conn.execute("SELECT knowledge FROM occupation_knowledge WHERE occupation_code=?", (code,))]
@@ -154,16 +156,34 @@ class RoleRepository:
         out["industries"] = [r["industry"] for r in self._conn.execute("SELECT industry FROM occupation_industries WHERE occupation_code=?", (code,))]
         return out
 
-    def search(self, text: str, limit: int = 10) -> list[dict]:
-        """Find occupations by title or alias (case-insensitive substring)."""
+    def search(self, text: str, limit: int = 10, *, exact_alternate: str | None = None) -> list[dict]:
+        """Search substrings by default. With an alternate, match either form exactly."""
+        if exact_alternate is not None:
+            return self._exact_matches(text, exact_alternate, limit=limit)
         like = f"%{text.casefold()}%"
         rows = self._conn.execute(
             "SELECT DISTINCT o.occupation_code, o.title, o.source_id FROM occupations o "
             "LEFT JOIN occupation_aliases a ON a.occupation_code=o.occupation_code "
+            "AND a.source_id=o.source_id AND trim(a.source_id) <> '' "
             "WHERE ulower(o.title) LIKE ? OR ulower(a.alias) LIKE ? LIMIT ?",
             (like, like, limit),
         ).fetchall()
         return [dict(r) for r in rows]
+
+    def _exact_matches(self, name: str, alternate: str, *, limit: int) -> list[dict]:
+        """Bound identities after equality filtering, with titles ahead of aliases."""
+        params = (name.casefold(), alternate.casefold(), limit)
+        rows = self._conn.execute(
+            "SELECT occupation_code, title, source_id FROM occupations "
+            "WHERE ulower(trim(title)) IN (?, ?) LIMIT ?", params,
+        ).fetchall()
+        if not rows:
+            rows = self._conn.execute(
+                "SELECT DISTINCT o.occupation_code, o.title, o.source_id FROM occupation_aliases a "
+                "JOIN occupations o ON o.occupation_code=a.occupation_code AND o.source_id=a.source_id "
+                "WHERE trim(a.source_id) <> '' AND ulower(trim(a.alias)) IN (?, ?) LIMIT ?", params,
+            ).fetchall()
+        return [dict(row) for row in rows]
 
     def skills_for(self, code: str) -> list[dict]:
         return [dict(r) for r in self._conn.execute(

@@ -13,6 +13,7 @@ Repositories are injected (fixtures in tests; on-disk stores in production via
 from __future__ import annotations
 
 import os
+import re
 from dataclasses import dataclass, field
 
 from src.copilot import constants
@@ -20,6 +21,7 @@ from src.copilot.knowledge import manifest as km
 from src.copilot.knowledge.resolver import (
     ResolvedOccupation,
     resolve_occupation,
+    same_occupation_title,
     title_variants,
 )
 from src.copilot.knowledge.router import RetrievalLane, detect_country, source_priority
@@ -61,6 +63,24 @@ def _same_country(geography, country: str) -> bool:
 
 def _geography_allowed(geography, country: str) -> bool:
     return tag_matches_country(geography, country)
+
+
+def _role_fields(intent: str) -> dict[str, set[str]]:
+    """Map each requested facet to the stored facts that can support it."""
+    fields = {}
+    if re.search(r"\b(?:responsibilit(?:y|ies)|duties|duty)\b", intent, re.I):
+        fields["responsibilities"] = {"role_task", "activity"}
+    if re.search(r"\b(?:tasks?|day[- ]to[- ]day)\b", intent, re.I):
+        fields["tasks"] = {"role_task"}
+    if re.search(r"\b(?:skills?|competenc(?:y|ies)|capabilit(?:y|ies))\b", intent, re.I):
+        fields["skills"] = {"skill"}
+    if re.search(r"\bknowledge\b", intent, re.I):
+        fields["knowledge"] = {"knowledge"}
+    if re.search(r"\b(?:software|tools?|technolog(?:y|ies)|tech stack)\b", intent, re.I):
+        fields["technology"] = {"technology"}
+    if not fields and re.search(r"\bwhat (?:does|do)\b.*\bdo\b|\b(?:role of|definition|overview)\b", intent, re.I):
+        fields["role overview"] = {"role_definition", "role_task", "activity"}
+    return fields
 
 
 class StructuredRetrievalCoordinator:
@@ -207,69 +227,100 @@ class StructuredRetrievalCoordinator:
             out.notes.append(f"Occupation '{resolved.phrase}' is ambiguous: {names}.")
         return resolved
 
-    def _occupation_evidence(self, occ: dict, lane: str, out) -> None:
-        """Emit tasks/skills/knowledge/technology/activity evidence for one occupation."""
-        sid = occ.get("source_id", "")
-        title = occ.get("title")
-        code = occ.get("occupation_code")
+    def _occupation_evidence(self, occ: dict, requested: set[str], out: StructuredOutcome) -> None:
+        """Keep facets separate so a task cannot stand in for a missing tool."""
+        sid, title, code = occ["source_id"], occ["title"], occ["occupation_code"]
         if sid not in out.sources_considered:
             out.sources_considered.append(sid)
 
-        tasks = occ.get("tasks") or []
-        if tasks:
-            out.evidence.append(self._evidence(
-                eid=f"{code}:tasks", source_id=sid, lane=lane, etype="role_task",
-                occ_title=title, occ_code=code, score=3.0,
-                text="Typical tasks/responsibilities: " + "; ".join(tasks[:_MAX_ITEMS])))
-        skills = [s["skill"] if isinstance(s, dict) else getattr(s, "name", str(s))
-                  for s in (occ.get("skills") or [])]
-        techs = [s["skill"] for s in (occ.get("skills") or [])
-                 if isinstance(s, dict) and s.get("skill_type") == "technology"]
-        core_skills = [s for s in skills if s not in techs]
-        if core_skills:
-            out.evidence.append(self._evidence(
-                eid=f"{code}:skills", source_id=sid, lane=lane, etype="skill",
-                occ_title=title, occ_code=code, score=2.6,
-                text="Key skills: " + "; ".join(core_skills[:_MAX_ITEMS])))
-        if techs:
-            out.evidence.append(self._evidence(
-                eid=f"{code}:tech", source_id=sid, lane=lane, etype="technology",
-                occ_title=title, occ_code=code, score=2.2,
-                text="Technologies/tools: " + "; ".join(techs[:_MAX_ITEMS])))
-        knowledge = occ.get("knowledge") or []
-        if knowledge:
-            out.evidence.append(self._evidence(
-                eid=f"{code}:knowledge", source_id=sid, lane=lane, etype="knowledge",
-                occ_title=title, occ_code=code, score=2.0,
-                text="Knowledge areas: " + "; ".join(knowledge[:_MAX_ITEMS])))
-        activities = occ.get("activities") or []
-        if activities:
-            out.evidence.append(self._evidence(
-                eid=f"{code}:activity", source_id=sid, lane=lane, etype="activity",
-                occ_title=title, occ_code=code, score=1.6,
-                text="Work activities: " + "; ".join(activities[:_MAX_ITEMS])))
+        def emit(key, kind, label, values, score):
+            if requested and kind not in requested:
+                return
+            items = [v.strip() for v in values if isinstance(v, str) and v.strip()]
+            if items:
+                out.evidence.append(self._evidence(
+                    eid=f"{code}:{key}", source_id=sid, lane=RetrievalLane.STRUCTURED_ROLE,
+                    etype=kind, occ_title=title, occ_code=code, score=score,
+                    text=label + ": " + "; ".join(items[:_MAX_ITEMS])))
+
+        description = occ.get("description")
+        if isinstance(description, str) and description.strip() and (not requested or "role_definition" in requested):
+            from src.copilot.security.injection import SURFACE_CHUNK, scan_text
+
+            overview = description.strip()[:constants.MAX_CONTEXT_CHARS // 4]
+            if not scan_text(overview, surface=SURFACE_CHUNK).flagged:
+                emit("description", "role_definition", "Role overview", [overview], 3.2)
+        emit("tasks", "role_task", "Typical tasks/responsibilities", occ.get("tasks") or [], 3.0)
+        skills, tools = [], []
+        for row in occ.get("skills") or []:
+            if isinstance(row, dict):
+                value, kind = row.get("skill"), row.get("skill_type")
+            else:
+                value, kind = getattr(row, "name", row), getattr(row, "skill_type", None)
+            (tools if kind == "technology" else skills).append(value)
+        emit("skills", "skill", "Key skills", skills, 2.6)
+        emit("tech", "technology", "Technologies/tools", tools, 2.2)
+        emit("knowledge", "knowledge", "Knowledge areas", occ.get("knowledge") or [], 2.0)
+        emit("activity", "activity", "Work activities", occ.get("activities") or [], 1.6)
 
     def _role(self, query, country, out) -> None:
         resolved = self._resolve(query, country, out)
-        if not resolved or not resolved.candidates or resolved.ambiguous:
+        if not resolved or not resolved.best or resolved.ambiguous:
+            out.insufficient = True
             if resolved and not resolved.candidates:
                 out.notes.append(f"No structured occupation matched '{resolved.phrase}'.")
             return
-        # Best candidate, plus one from a different source for a second perspective.
-        chosen, seen_sources = [], set()
-        for cand in resolved.candidates:
+
+        # A lower-ranked substring match is not a second source for this role.
+        # The same candidate list also governs narrative evidence selection.
+        title = resolved.best.title
+        variants = title_variants(resolved.phrase, for_role=True)
+        fields = None
+        candidates = [c for c in resolved.candidates if same_occupation_title(c.title, title)]
+        resolved.candidates = []
+        seen_sources = set()
+        for cand in candidates:
             base = cand.source_id.split(":", 1)[0]
-            if base in seen_sources:
+            if base in seen_sources or not base.strip() or not cand.occupation_code.strip() or not title.strip():
                 continue
-            seen_sources.add(base)
-            chosen.append(cand)
-            if len(chosen) >= 2:
-                break
-        for cand in chosen:
             occ = self.role_repo.get_occupation(cand.occupation_code)
             out.structured_queries.append(f"role.get_occupation('{cand.occupation_code}')")
-            if occ:
-                self._occupation_evidence(occ, RetrievalLane.STRUCTURED_ROLE, out)
+            if not occ or (occ.get("occupation_code"), occ.get("title"), occ.get("source_id")) != (
+                cand.occupation_code, cand.title, cand.source_id
+            ):
+                continue
+            # Remove the complete supplied name, including a declared alias
+            # that contains the title. Words in that name are not requests.
+            names = [cand.title, *(occ.get("aliases") or [])]
+            supplied = next((v for v in variants if any(same_occupation_title(n, v) for n in names)), None)
+            intent, named = re.subn(rf"(?<!\w){re.escape(supplied or title)}s?(?!\w)", " ", query, flags=re.I)
+            if not named and not supplied:
+                continue
+            if fields is None:
+                if not named and resolved.phrase:
+                    intent = re.sub(rf"(?<!\w){re.escape(resolved.phrase)}(?!\w)", " ", query, flags=re.I)
+                fields = _role_fields(intent)
+                requested = set().union(*fields.values())
+            resolved.candidates.append(cand)
+            # Runtime coordinators carry an origin ledger. An absent, mixed or
+            # uncitable source cannot substantiate a role-specific claim.
+            if self._origins is not None:
+                from src.copilot.knowledge.evidence_integrity import ORIGIN_VERIFIED_REAL
+
+                if self.origin_class_of(cand.source_id) != ORIGIN_VERIFIED_REAL and base not in self.fixture_sources:
+                    continue
+                meta = self._src(cand.source_id)
+                if not (meta["publisher"] or "").strip() or not re.fullmatch(r"https?://[^\s/?#]+[^\s]*", meta["url"] or ""):
+                    continue
+            seen_sources.add(base)
+            self._occupation_evidence(occ, requested, out)
+            if len(seen_sources) == 2:
+                break
+        provided = {e.evidence_type for e in out.evidence}
+        missing = [key for key, kinds in (fields or {}).items() if not provided.intersection(kinds)]
+        if missing or not out.evidence:
+            out.insufficient = True
+            out.notes.append("No matching occupational evidence for " + ", ".join(sorted(missing) or ["this role"]) + ".")
 
     def _role_or_comp_compensation(self, query, country, out) -> None:
         if self.comp_repo is None:
@@ -278,12 +329,19 @@ class StructuredRetrievalCoordinator:
         resolved = out.resolved or self._resolve(query, country, out)
         phrase = resolved.phrase if resolved else query
         variants = title_variants(phrase)
+        mixed = RetrievalLane.MIXED in out.lanes
+        if mixed and resolved and (resolved.ambiguous or not resolved.best):
+            return
 
         def _filter(c):
             found = []
             for v in variants:
                 found.extend(self.comp_repo.filter(title=v, country=c) if c
                              else self.comp_repo.filter(title=v))
+            if mixed and resolved:
+                # The pay repository uses substring search too. A salary for
+                # another occupation must not accompany the selected skills.
+                found = [r for r in found if same_occupation_title(r.occupation_title, resolved.best.title)]
             return found
 
         rows = _filter(country) if country else _filter(None)
