@@ -33,6 +33,7 @@ class AgentRunRequest:
     # factuality, evidence, scoring, grounding or safety. None/invalid/balanced → no directive.
     coaching_style: str | None = None
     opportunity_id: int | None = None
+    market: str | None = None  # Trusted account geography, independent of response language.
 
 
 @dataclass

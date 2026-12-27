@@ -10,7 +10,25 @@ state patch, and privacy-safe event metadata (summary/counts only).
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+import hashlib
+import json
 from typing import Any
+
+
+_PROJECTION_VERSION = "role-projection-v3"
+
+
+def retrieval_scope(market: str | None) -> str:
+    """Bind persisted evidence to source eligibility, never a model argument."""
+    from src import knowledge_approval as ka
+    from src.copilot.knowledge.approval_filter import _publisher_countries
+
+    register = ka.current()
+    selected = ka.normalise_market(market)
+    enabled = sorted(pair for pair in register.enabled if not selected or pair[1] == selected)
+    # Covers both lookup keys and ToolMessages persisted for future turns.
+    policy = (_PROJECTION_VERSION, selected, register.mode, enabled, ka.US_GENERAL_INFORMATION_DECIDED, _publisher_countries())
+    return hashlib.sha256(json.dumps(policy, sort_keys=True).encode()).hexdigest()
 
 
 @dataclass
@@ -37,6 +55,9 @@ class ToolContext:
     # owner-scoped approved-evidence selection, carried to the coaching specialist.
     role_brief: dict[str, Any] | None = None
     evidence_selection: dict[str, Any] | None = None
+    market: str | None = None
+    run_id: str | None = None
+    retrieval_scope: str | None = None
 
 
 @dataclass

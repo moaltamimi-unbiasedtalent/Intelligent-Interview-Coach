@@ -24,7 +24,7 @@ from src.application.agent_service import (
     RunNotFoundError,
     RunNotResumableError,
 )
-from src.api.dependencies import get_agent_service, get_current_user_id, get_model_profile_policy, get_repository, get_request_id
+from src.api.dependencies import get_agent_service, get_current_principal, get_current_user_id, get_model_profile_policy, get_repository, get_request_id
 from src.api.guards import cost_limit, require_not_paused
 from src.api.schemas.agent import (
     AgentContinueRequest,
@@ -104,6 +104,7 @@ def _reauthorize_stored_profile(service, model_policy, run_id: str, user_id: int
 def run_agent(
     body: AgentRunRequest,
     request: Request,
+    principal=Depends(get_current_principal),
     user_id: int = Depends(get_current_user_id),
     _pause=Depends(require_not_paused("agent")),   # admission BEFORE the service/model is built
     service=Depends(get_agent_service),
@@ -112,11 +113,17 @@ def run_agent(
     model_policy=Depends(get_model_profile_policy),
     repo=Depends(get_repository),
 ) -> AgentRunResponse:
-    prepared = _prepare_request(body, request, user_id, model_policy, repo)
+    prepared = _prepare_request(body, request, user_id, model_policy, repo, principal)
     return _to_response(service.run(prepared, request_id=request_id))
 
 
-def _prepare_request(body, request, user_id, model_policy, repo):
+def _market_kwargs(principal):
+    # Same server-owned account preference used by Career chat.
+    market = getattr(principal, "career_geography", None)
+    return {"market": market} if market else {}
+
+
+def _prepare_request(body, request, user_id, model_policy, repo, principal):
     # W12.4D-P2-C: authorize the profile BEFORE the service or any model is touched. While the rollout gate is disabled this returns exactly what the candidate
     # sent (today's behaviour); when enabled a Basic account can only use Fast.
     chosen_profile = model_policy.authorize(user_id, body.profile, workflow="agent")
@@ -144,7 +151,7 @@ def _prepare_request(body, request, user_id, model_policy, repo):
     return AppAgentRunRequest(
         goal=body.goal, target_role=body.target_role, job_description=job_description,
         candidate_background=body.candidate_background, user_id=str(user_id),
-        opportunity_id=body.opportunity_id,
+        opportunity_id=body.opportunity_id, **_market_kwargs(principal),
         profile=chosen_profile.value if chosen_profile is not None else None,
         enable_current_market_research=body.enable_current_market_research,
         conversation_language=body.conversation_language, coaching_style=body.coaching_style)
@@ -168,6 +175,7 @@ def _streamer(service):
 @router.post("/run/stream", response_class=StreamingResponse)
 async def stream_agent_run(
     body: AgentRunRequest, request: Request,
+    principal=Depends(get_current_principal),
     user_id: int = Depends(get_current_user_id),
     _pause=Depends(require_not_paused("agent")),
     service=Depends(get_agent_service), request_id: str = Depends(get_request_id),
@@ -175,7 +183,7 @@ async def stream_agent_run(
     repo=Depends(get_repository),
 ):
     manager = await run_in_threadpool(_streamer, service)
-    prepared = await run_in_threadpool(_prepare_request, body, request, user_id, model_policy, repo)
+    prepared = await run_in_threadpool(_prepare_request, body, request, user_id, model_policy, repo, principal)
     run_id = await manager.start(prepared, request_id)
     return StreamingResponse(manager.events(run_id, str(user_id), request_id, serialize=lambda result: _to_response(result).model_dump(mode="json")), media_type="text/event-stream",
                              headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
@@ -226,6 +234,7 @@ def get_agent_run(
              summary="Continue an agent run with a new user message (owner-scoped)")
 def continue_agent_run(
     body: AgentContinueRequest,
+    principal=Depends(get_current_principal),
     run_id: str = Path(..., min_length=1, max_length=64),
     user_id: int = Depends(get_current_user_id),
     _pause=Depends(require_not_paused("agent")),   # admission BEFORE the service/model is built
@@ -235,7 +244,7 @@ def continue_agent_run(
 ) -> AgentRunResponse:
     _reauthorize_stored_profile(service, model_policy, run_id, user_id, request_id)
     try:
-        result = service.continue_run(run_id, str(user_id), body.message, request_id=request_id)
+        result = service.continue_run(run_id, str(user_id), body.message, request_id=request_id, **_market_kwargs(principal))
     except RunNotFoundError:
         raise HTTPException(status_code=404, detail="Run not found.")
     except RunNotResumableError:
@@ -247,6 +256,7 @@ def continue_agent_run(
              summary="Resume a paused agent run with a human decision (owner-scoped)")
 def resume_agent_run(
     body: HumanDecisionRequest,
+    principal=Depends(get_current_principal),
     run_id: str = Path(..., min_length=1, max_length=64),
     user_id: int = Depends(get_current_user_id),
     _pause=Depends(require_not_paused("agent")),   # admission BEFORE the service/model is built
@@ -262,7 +272,7 @@ def resume_agent_run(
     if body.memory is not None:
         decision["memory"] = body.memory.model_dump()
     try:
-        result = service.resume(run_id, str(user_id), decision, request_id=request_id)
+        result = service.resume(run_id, str(user_id), decision, request_id=request_id, **_market_kwargs(principal))
     except RunNotFoundError:
         raise HTTPException(status_code=404, detail="Run not found.")
     except RunNotResumableError:

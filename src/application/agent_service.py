@@ -28,6 +28,7 @@ from src.agent.graph import build_agent_graph
 from src.agent.human import validate_decision, InvalidHumanDecision
 from src.agent.models import AgentRunRequest, AgentRunResult
 from src.agent.registry import ToolRegistry, career_tool_registry
+from src.agent.tooling import retrieval_scope
 from src.agent.state import (
     STATUS_AWAITING_HUMAN,
     STATUS_COMPLETED,
@@ -437,6 +438,8 @@ class AgentApplicationService:
             "run_id": run_id,
             "user_id": request.user_id,
             "opportunity_id": request.opportunity_id,
+            "market": request.market,
+            "retrieval_scope": retrieval_scope(request.market),
             "goal": request.goal,
             "target_role": request.target_role,
             "job_description": request.job_description,
@@ -517,8 +520,17 @@ class AgentApplicationService:
             admission.result = result
             return result
 
+    @staticmethod
+    def _market_update(state, market):
+        # Prior ToolMessages are also model input. Clearing only the cache would
+        # replay the old facts on a later turn under a different approval.
+        scope = retrieval_scope(market)
+        if state.get("retrieval_used") and state.get("retrieval_scope") != scope:
+            raise RunNotResumableError("Knowledge eligibility changed. Start a new run.")
+        return {"market": market, "retrieval_scope": scope}
+
     def resume(
-        self, run_id: str, user_id: str | None, decision: dict, *, request_id: str | None = None
+        self, run_id: str, user_id: str | None, decision: dict, *, request_id: str | None = None, market: str | None = None
     ) -> AgentRunResult:
         """Continue a paused run on the SAME thread after a validated human decision.
 
@@ -542,12 +554,13 @@ class AgentApplicationService:
                 from src.application.errors import ValidationError
 
                 raise ValidationError(str(exc)) from exc
+            update = self._market_update(snapshot.values, market)
             admission.started = True
             if admission.controlled and not snapshot.values.get("control_required"):
                 self._graph.update_state(self._config(run_id), {"control_required": True})
             started = time.perf_counter()
             try:
-                self._graph.invoke(Command(resume=normalised), config=self._config(run_id))
+                self._graph.invoke(Command(resume=normalised, update=update), config=self._config(run_id))
             except AgentError:
                 raise
             except Exception as exc:  # noqa: BLE001
@@ -561,7 +574,7 @@ class AgentApplicationService:
             return result
 
     def continue_run(
-        self, run_id: str, user_id: str | None, message: str, *, request_id: str | None = None
+        self, run_id: str, user_id: str | None, message: str, *, request_id: str | None = None, market: str | None = None
     ) -> AgentRunResult:
         """Add a new user message to an existing thread and continue the SAME run.
 
@@ -590,6 +603,7 @@ class AgentApplicationService:
             if status not in (STATUS_COMPLETED, STATUS_STEP_LIMIT):
                 raise RunNotResumableError("This run cannot accept a new message yet.")
 
+            update = self._market_update(snapshot.values, market)
             # Append the new user turn, reset ONLY the per-turn allowance + terminal
             # flags, and resume at the agent node (as_node="initialise" so the fresh-run
             # initialise does NOT re-run and wipe/duplicate the thread).
@@ -598,6 +612,7 @@ class AgentApplicationService:
                 self._config(run_id),
                 {
                     "control_required": admission.controlled,
+                    **update,
                     "messages": [HumanMessage(content=text)],
                     "goal": text,
                     "turn_step_count": 0,

@@ -17,7 +17,7 @@ from __future__ import annotations
 
 import re
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from src.copilot import constants
 from src.copilot.cache import TTLCache
@@ -87,6 +87,8 @@ class PipelineTrace:
     structured_queries: list[str] = field(default_factory=list)
     structured_record_count: int = 0
     coverage_notes: list[str] = field(default_factory=list)
+    structured_incomplete: bool = False
+    missing_facets: list[str] = field(default_factory=list)
     # RAG metrics (safe; counts + latency only).
     retrieval_strategy: str = ""
     translated_query_count: int = 0
@@ -527,7 +529,7 @@ class CareerIntelligenceService:
             retrieval_lane=trace.retrieval_lane,
             retrieval_strategy=trace.retrieval_strategy,
             source_count=len(evidence),
-            insufficient_evidence=not evidence,
+            insufficient_evidence=not evidence or trace.structured_incomplete,
             occupation_grounded=grounded,
             general_evidence=general_evidence,
             clarify=bundle.clarify,
@@ -667,7 +669,7 @@ class CareerIntelligenceService:
         # 5b) Structured multi-lane retrieval (injected coordinator). Runs the
         # real stores for the router's lane; empty when no coordinator (prior
         # tests) or lane VECTOR.
-        structured_evidence, coverage_notes = self._structured_retrieval(
+        structured_evidence, coverage_notes, role_values = self._structured_retrieval(
             route_decision, query, trace
         )
         bundle.structured_evidence = structured_evidence
@@ -682,11 +684,16 @@ class CareerIntelligenceService:
             results, structured_evidence, selected_market=market, detected_country=trace.detected_country)
         trace.source_approval_market = approval.market
         bundle.results = results
-        bundle.structured_evidence = structured_evidence
         trace.context_count = len(results)
         if approval_note := approval.note():
             trace.notes.append(approval_note)
             bundle.coverage_notes = list(coverage_notes) + [approval_note]
+        if approval.dropped_count:
+            trace.structured_incomplete = True
+            retained = {e.evidence_type for e in structured_evidence}
+            for item in bundle.structured_evidence:
+                if item.evidence_type not in retained and item.evidence_type not in trace.missing_facets:
+                    trace.missing_facets.append(item.evidence_type)
         if approval.dropped_count and not results and trace.rag_used:
             trace.rag_used = False
 
@@ -700,7 +707,21 @@ class CareerIntelligenceService:
 
         # 8) Assemble unified, numbered evidence (structured first, then narrative)
         # into trust-separated sections; build matching citations.
-        evidence, sections, citations = self._assemble_evidence(structured_evidence, results)
+        prior_quarantine = trace.quarantined_chunks
+        evidence, sections, citations, omitted = self._assemble_evidence(structured_evidence, results, role_values, trace)
+        if trace.quarantined_chunks > prior_quarantine:
+            screening = "Some occupational evidence was withheld by content screening."
+            if screening not in bundle.coverage_notes:
+                bundle.coverage_notes.append(screening)
+                trace.coverage_notes.append(screening)
+        # Keep the deterministic fallback within the same limits as synthesis.
+        bundle.structured_evidence = [e for e in evidence if e.retrieval_lane != "vector"]
+        if omitted:
+            trace.structured_incomplete = True
+            trace.missing_facets = sorted(set(trace.missing_facets) | omitted)
+            note = "Some requested evidence did not fit the answer context: " + ", ".join(sorted(omitted)) + "."
+            bundle.coverage_notes.append(note)
+            trace.coverage_notes.append(note)
         trace.evidence_sources = [c.label for c in citations]
         bundle.evidence = evidence
         bundle.sections = sections
@@ -1106,13 +1127,22 @@ class CareerIntelligenceService:
         self._clarify_message = None
         coord = self.knowledge_coordinator
         if coord is None:
-            return [], []
+            return [], [], {}
         try:
             outcome = coord.retrieve(route_decision, query, country=trace.detected_country)
         except Exception as exc:  # noqa: BLE001 - structured retrieval never crashes
+            trace.structured_incomplete = True
             trace.notes.append(f"Structured retrieval error: {type(exc).__name__}")
-            return [], []
+            return [], [], {}
 
+        # Older coordinator adapters supply only the evidence/notes protocol.
+        trace.structured_incomplete = bool(getattr(outcome, "insufficient", False))
+        trace.missing_facets = list(getattr(outcome, "missing_facets", ()))
+        withheld = getattr(outcome, "withheld_values", 0)
+        trace.excluded_chunks += withheld
+        trace.quarantined_chunks += withheld
+        trace.flagged_chunks += withheld
+        trace.max_chunk_injection_risk = max(trace.max_chunk_injection_risk, getattr(outcome, "max_value_risk", 0.0))
         trace.sources_considered = list(outcome.sources_considered)
         trace.source_precedence = list(outcome.source_precedence)
         trace.structured_queries = list(outcome.structured_queries)
@@ -1129,7 +1159,7 @@ class CareerIntelligenceService:
                 f"Your question could refer to more than one occupation "
                 f"({names}). Which one did you mean?"
             )
-        return outcome.evidence, list(outcome.notes)
+        return outcome.evidence, list(outcome.notes), getattr(outcome, "role_values", {})
 
     # Which evidence types belong to which synthesis section.
     _SECTION_OF = {
@@ -1145,12 +1175,50 @@ class CareerIntelligenceService:
         "narrative": "narrative",
     }
 
-    def _assemble_evidence(self, structured_evidence, results):
+    @staticmethod
+    def _fit_role_values(item, values, remaining, trace):
+        """Keep complete, screened values, including those after a long item."""
+        from src.copilot.knowledge.retrieval import _RoleBinding
+        from src.copilot.security.injection import SURFACE_CHUNK
+
+        # A smaller budget can select whole original values, never authorize
+        # replacement text or reinterpret a semicolon inside a single value.
+        binding = getattr(item, "_role_binding", None)
+        if (not isinstance(binding, _RoleBinding) or item.text != binding.text
+                or not values or values != binding.values):
+            return None
+        payload = "; ".join(binding.values)
+        if not item.text.endswith(payload):
+            return None
+        prefix = binding.text[:-len(payload)]
+        room = remaining - len(prefix)
+        kept = []
+        for value in binding.values:
+            cost = len(value) + (2 if kept else 0)
+            if cost <= room:
+                kept.append(value)
+                room -= cost
+        if not kept:
+            return None
+        text = prefix + "; ".join(kept)
+        scan = scan_text(text, surface=SURFACE_CHUNK)
+        if scan.flagged:
+            from src.copilot.security.rag_guard import injection_risk_from_scan
+
+            trace.quarantined_chunks += 1
+            trace.flagged_chunks += 1
+            trace.max_chunk_injection_risk = max(trace.max_chunk_injection_risk, injection_risk_from_scan(scan))
+            return None
+        fitted = item.model_copy(update={"text": text})
+        fitted._role_binding = replace(binding, text=text, values=tuple(kept))
+        return fitted
+
+    def _assemble_evidence(self, structured_evidence, results, role_values, trace):
         """Merge structured + narrative evidence into numbered, sectioned context.
 
         Structured, higher-authority evidence is ranked ahead of narrative chunks;
         equivalent items are de-duplicated; the whole set is bounded by the context
-        budget. Returns ``(evidence, sections, citations)`` with markers [1..N].
+        budget. Returns ``(evidence, sections, citations, omitted)`` with markers [1..N].
         """
         combined: list[KnowledgeEvidence] = list(structured_evidence)
         coord = self.knowledge_coordinator
@@ -1186,11 +1254,18 @@ class CareerIntelligenceService:
             seen.add(key); deduped.append(e)
 
         # Bound by the context budget.
-        evidence, used = [], 0
+        evidence, used, omitted = [], 0, set()
         for e in deduped:
-            if evidence and used + len(e.text) > self.max_context_chars:
-                break
-            evidence.append(e); used += len(e.text) + 40
+            remaining = self.max_context_chars - used
+            if len(e.text) > remaining:
+                if e.retrieval_lane == "vector":
+                    break
+                omitted.add(e.evidence_type)
+                e = self._fit_role_values(e, role_values.get(e.evidence_id), remaining, trace)
+                if e is None:
+                    continue
+            evidence.append(e)
+            used += len(e.text) + 40
 
         sections: dict[str, list[str]] = {}
         citations: list[Citation] = []
@@ -1199,7 +1274,7 @@ class CareerIntelligenceService:
             section = self._SECTION_OF.get(e.evidence_type, "narrative")
             sections.setdefault(section, []).append(f"{marker} {e.text}")
             citations.append(e.to_citation(marker))
-        return evidence, sections, citations
+        return evidence, sections, citations, omitted
 
     def _get_synthesis_responder(self, model: str | None) -> Responder:
         if self._synthesis_responder is not None:

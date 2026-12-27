@@ -35,7 +35,7 @@ from src.agent.tool_authorization import (
     build_run_context,
     public_denial,
 )
-from src.agent.tooling import ToolContext
+from src.agent.tooling import ToolContext, retrieval_scope
 from src.agent.state import (
     STATUS_COMPLETED,
     STATUS_FAILED,
@@ -49,6 +49,7 @@ MemoryService = Any
 ModelFactory = Callable[[], Any]
 
 _SAFE_MODEL_ERROR = "The assistant is temporarily unavailable. Please try again."
+_SAFE_ELIGIBILITY_ERROR = "Knowledge eligibility changed. Start a new run."
 _SAFE_CONFIG_ERROR = "The assistant isn't configured in this environment."
 _SAFE_STEP_LIMIT = "I've reached the limit of steps for this request. Here's what I have so far."
 
@@ -176,6 +177,15 @@ def make_agent_node(model_factory: ModelFactory, registry: ToolRegistry) -> Call
         if control:
             return {"status": control, "cancelled": True, "completed": True,
                     "events": events, "step_count": step, "turn_step_count": turn_step}
+        def eligibility_failure():
+            events.append(AgentEvent(AgentEventType.RUN_FAILED, step=step, status="error",
+                                     message=_SAFE_ELIGIBILITY_ERROR).to_dict())
+            return {"messages": [AIMessage(content="")], "step_count": step, "turn_step_count": turn_step,
+                    "status": STATUS_FAILED, "last_error": "knowledge_eligibility_changed", "events": events,
+                    "completed": True, "evidence": [], "citations": []}
+
+        if state.get("last_error") == "knowledge_eligibility_changed":
+            return eligibility_failure()
         try:
             model = _build_model(model_factory, state.get("model_profile"))
             # A disabled tool is withheld from the model entirely (server-enforced
@@ -189,6 +199,9 @@ def make_agent_node(model_factory: ModelFactory, registry: ToolRegistry) -> Call
             # astream_events is progress delivery, not provider token streaming.
             # Explicitly disable ChatModel auto-streaming so the budget governor can settle usage.
             from langchain_core.language_models.chat_models import BaseChatModel
+            # Binding can span an approval change. Check at the point of use.
+            if state.get("retrieval_used") and state.get("retrieval_scope") != retrieval_scope(state.get("market")):
+                return eligibility_failure()
             if isinstance(model, BaseChatModel):
                 ai = bound.invoke(messages, stream=False)
             else:
@@ -230,6 +243,9 @@ def _tool_context(state: AgentState) -> ToolContext:
         evidence=state.get("evidence"),
         citations=state.get("citations"),
         retrieval_cache=state.get("retrieval_cache"),
+        market=state.get("market"),
+        retrieval_scope=state.get("retrieval_scope"),
+        run_id=state.get("run_id"),
         user_id=state.get("user_id"),
         role_brief=state.get("role_brief"),
         evidence_selection=state.get("evidence_selection"),
@@ -317,6 +333,10 @@ def make_tools_node(registry: ToolRegistry) -> Callable[[AgentState], dict]:
                     cache_hits += 1
                 elif outcome.cache == "miss":
                     cache_misses += 1
+                if patch.get("last_error") == "knowledge_eligibility_changed":
+                    history.append({"tool": name, "status": "error"})
+                    out_messages.append(ToolMessage(content=json.dumps(outcome.result), tool_call_id=call_id))
+                    break
                 events.append(AgentEvent(
                     AgentEventType.TOOL_COMPLETED, step=step, tool_name=name, duration_ms=dur,
                     status="ok", message=outcome.summary, source_count=outcome.source_count,
@@ -369,6 +389,9 @@ def _merge_ctx(ctx: ToolContext, updates: dict[str, Any]) -> ToolContext:
         evidence=updates.get("evidence", ctx.evidence),
         citations=updates.get("citations", ctx.citations),
         retrieval_cache=updates.get("retrieval_cache", ctx.retrieval_cache),
+        market=ctx.market,
+        retrieval_scope=ctx.retrieval_scope,
+        run_id=ctx.run_id,
         user_id=ctx.user_id,  # trusted, never patched by a tool
         role_brief=updates.get("role_brief", ctx.role_brief),
         evidence_selection=updates.get("evidence_selection", ctx.evidence_selection),
@@ -526,6 +549,8 @@ def make_finalize_node() -> Callable[[AgentState], dict]:
 
         if state.get("status") == STATUS_FAILED:
             msg = _SAFE_CONFIG_ERROR if state.get("last_error") == "not_configured" else _SAFE_MODEL_ERROR
+            if state.get("last_error") == "knowledge_eligibility_changed":
+                msg = _SAFE_ELIGIBILITY_ERROR
             # A RUN_FAILED event was already recorded by the agent node.
             return {"messages": [AIMessage(content=msg)], "completed": True}
 
