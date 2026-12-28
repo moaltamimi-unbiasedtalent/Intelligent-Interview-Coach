@@ -21,6 +21,8 @@ from pydantic import BaseModel
 from src.agent.models import AgentRunRequest as AppAgentRunRequest
 from src.application.agent_service import (
     CheckpointDeleteUnsupportedError,
+    market_events,
+    RoleConfirmationExpiredError,
     RunNotFoundError,
     RunNotResumableError,
 )
@@ -185,12 +187,14 @@ async def stream_agent_run(
     manager = await run_in_threadpool(_streamer, service)
     prepared = await run_in_threadpool(_prepare_request, body, request, user_id, model_policy, repo, principal)
     run_id = await manager.start(prepared, request_id)
-    return StreamingResponse(manager.events(run_id, str(user_id), request_id, serialize=lambda result: _to_response(result).model_dump(mode="json")), media_type="text/event-stream",
+    events = manager.events(run_id, str(user_id), request_id, serialize=lambda result: _to_response(result).model_dump(mode="json"))
+    return StreamingResponse(market_events(events, run_id, str(user_id), prepared.market), media_type="text/event-stream",
                              headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
 
 
 @router.get("/runs/{run_id}/events", response_class=StreamingResponse)
 async def stream_agent_events(
+    principal=Depends(get_current_principal),
     run_id: str = Path(..., min_length=1, max_length=64),
     user_id: int = Depends(get_current_user_id), service=Depends(get_agent_service),
     request_id: str = Depends(get_request_id), last_event_id: int = Header(-1, ge=-1, le=100000),
@@ -200,7 +204,9 @@ async def stream_agent_events(
         await run_in_threadpool(manager.require_owned, run_id, str(user_id))
     except RunNotFoundError:
         raise HTTPException(status_code=404, detail="Run not found.")
-    return StreamingResponse(manager.events(run_id, str(user_id), request_id, last_event_id, serialize=lambda result: _to_response(result).model_dump(mode="json")),
+    events = manager.events(run_id, str(user_id), request_id, last_event_id,
+                            serialize=lambda result: _to_response(result).model_dump(mode="json"))
+    return StreamingResponse(market_events(events, run_id, str(user_id), getattr(principal, "career_geography", None)),
                              media_type="text/event-stream", headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
 
 
@@ -218,13 +224,14 @@ def cancel_agent_stream(
 @router.get("/runs/{run_id}", response_model=AgentRunResponse,
             summary="Get the current safe status of an agent run (owner-scoped)")
 def get_agent_run(
+    principal=Depends(get_current_principal),
     run_id: str = Path(..., min_length=1, max_length=64),
     service=Depends(get_agent_service),
     user_id: int = Depends(get_current_user_id),
     request_id: str = Depends(get_request_id),
 ) -> AgentRunResponse:
     try:
-        result = service.get_run(run_id, str(user_id), request_id=request_id)
+        result = service.get_run(run_id, str(user_id), request_id=request_id, **_market_kwargs(principal))
     except RunNotFoundError:
         raise HTTPException(status_code=404, detail="Run not found.")
     return _to_response(result)
@@ -275,6 +282,8 @@ def resume_agent_run(
         result = service.resume(run_id, str(user_id), decision, request_id=request_id, **_market_kwargs(principal))
     except RunNotFoundError:
         raise HTTPException(status_code=404, detail="Run not found.")
+    except RoleConfirmationExpiredError as exc:
+        raise HTTPException(status_code=409, detail=str(exc))
     except RunNotResumableError:
         raise HTTPException(status_code=409, detail="This run is not awaiting a decision.")
     return _to_response(result)

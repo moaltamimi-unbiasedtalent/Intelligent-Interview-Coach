@@ -16,8 +16,11 @@ Where enough tool data exists, the service builds the existing typed
 from __future__ import annotations
 
 from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
 
+import hashlib
+import json
 import threading
 import time
 import uuid
@@ -49,6 +52,94 @@ class RunNotFoundError(AgentError):
 
 class RunNotResumableError(AgentError):
     """The run exists but is not currently awaiting a human decision."""
+
+
+class RoleConfirmationExpiredError(RunNotResumableError):
+    """The saved role choices can no longer be offered safely."""
+
+
+_ROLE_RESTART = "Knowledge eligibility changed. Start a new run."
+_ROLE_BINDING = "_role_binding_v1"
+
+
+_stream_market: ContextVar[tuple[str, str, str | None] | None] = ContextVar("agent_stream_market", default=None)
+
+
+async def market_events(events, run_id: str, owner: str, market: str | None):
+    """Streaming polls get_run in asyncio.to_thread. Scope each poll to this authenticated reader."""
+    while True:
+        token = _stream_market.set((run_id, owner, market))
+        try:
+            event = await anext(events)
+        except StopAsyncIteration:
+            return
+        finally:
+            _stream_market.reset(token)
+        yield event
+
+
+class _CheckpointTools:
+    """Bind role decisions to their issuing retrieval before the graph saves the interrupt."""
+
+    def __init__(self, registry, career):
+        self._registry = registry
+        self._career = career
+
+    def __getattr__(self, name):
+        return getattr(self._registry, name)
+
+    def validate_and_run(self, name, args, ctx, **kwargs):
+        # The real registry still owns authorization, validation and the only dispatch.
+        outcome = self._registry.validate_and_run(name, args, ctx, **kwargs)
+        patch = outcome.state_patch or {}
+        pending = patch.get("pending_action")
+        if name == "SearchCareerKnowledge" and pending and pending.get("type") == "confirm_role":
+            proof = self._binding(pending, patch.get("last_retrieval_query"), ctx.market,
+                                  ctx.retrieval_scope, ctx.run_id, ctx.user_id)
+            if proof:
+                patch["pending_action"] = {**pending, _ROLE_BINDING: proof}
+        return outcome
+
+    def _binding(self, pending, query, market, scope, run_id, owner):
+        from src import knowledge_approval as ka
+        from src.application.career_service import CareerApplicationService
+        from src.copilot.service import CareerIntelligenceService
+
+        try:
+            options = pending.get("options")
+            if (not query or not pending.get("action_id") or not isinstance(options, list)
+                    or len(set(options)) < 2 or not scope or scope != retrieval_scope(market)):
+                return None
+            if isinstance(self._career, CareerApplicationService):
+                service = self._career._service
+                if service is not None and not getattr(service, "knowledge_coordinator", None):
+                    return None
+                coordinator = service.knowledge_coordinator if service is not None else None
+                identities = CareerIntelligenceService.current_role_binding(query, market, coordinator)
+                if [row[0] for row in identities] != options:
+                    return None
+            elif self._career is not None and not ka.current().enforced:
+                # A separately injected engineering adapter is never a hosted source.
+                identities = ["labelled-adapter", type(self._career).__module__, type(self._career).__qualname__]
+            else:
+                return None
+            if retrieval_scope(market) != scope:
+                return None
+            payload = [run_id, owner, scope, query, pending["action_id"], options, identities,
+                       pending.get("message"), pending.get("data")]
+            return hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()
+        except Exception:  # noqa: BLE001 - unverifiable stored choices must never authorize selection
+            return None
+
+    def require_current(self, state, market):
+        pending = state.get("pending_action") or {}
+        if pending.get("type") != "confirm_role":
+            return
+        saved = pending.get(_ROLE_BINDING)
+        if (not saved or not state.get("retrieval_used")
+                or saved != self._binding(pending, state.get("last_retrieval_query"), market,
+                                          state.get("retrieval_scope"), state.get("run_id"), state.get("user_id"))):
+            raise RoleConfirmationExpiredError(_ROLE_RESTART)
 
 
 class CheckpointDeleteUnsupportedError(AgentError):
@@ -180,8 +271,8 @@ class AgentApplicationService:
         if registry is None:
             # The owner-scoped evidence service (P5) is threaded to the Candidate
             # Evidence specialist tool; None keeps a safe empty selection.
-            registry = career_tool_registry(
-                career_service or _default_career_service(), evidence_service=evidence_service)
+            career_service = career_service or _default_career_service()
+            registry = career_tool_registry(career_service, evidence_service=evidence_service)
         # Durable HITL checkpointer (Phase 8). Injectable for tests; otherwise built
         # from configuration (official SQLite/Postgres saver, MemorySaver fallback,
         # or a fail-closed configuration error when durability is required).
@@ -203,7 +294,8 @@ class AgentApplicationService:
 
             observability = build_observability_sink()
         self._obs = observability
-        self._registry = registry
+        # Streaming and synchronous graphs must issue the same checkpoint proof.
+        self._registry = _CheckpointTools(registry, career_service)
         self._model_factory = model_factory or _default_model_factory
         self._streaming = None
         sf = self._usage_sf or getattr(self._run_index, "_sf", None)
@@ -212,7 +304,7 @@ class AgentApplicationService:
             registry.authorizer.set_run_control(RunControlStore(sf).probe)
         self._graph = build_agent_graph(
             model_factory=model_factory or _default_model_factory,
-            registry=registry,
+            registry=self._registry,
             checkpointer=checkpointer,
             memory_service=memory_service,
         )
@@ -548,6 +640,7 @@ class AgentApplicationService:
             if not self._is_awaiting(snapshot):
                 raise RunNotResumableError("This run is not awaiting a decision.")
             pending = (snapshot.values or {}).get("pending_action")
+            self._registry.require_current(snapshot.values, market)
             try:
                 normalised = validate_decision(pending, decision or {})
             except InvalidHumanDecision as exc:
@@ -555,6 +648,8 @@ class AgentApplicationService:
 
                 raise ValidationError(str(exc)) from exc
             update = self._market_update(snapshot.values, market)
+            # Validation may span a catalogue change that leaves the register unchanged.
+            self._registry.require_current(snapshot.values, market)
             admission.started = True
             if admission.controlled and not snapshot.values.get("control_required"):
                 self._graph.update_state(self._config(run_id), {"control_required": True})
@@ -638,11 +733,15 @@ class AgentApplicationService:
             admission.result = result
             return result
 
-    def get_run(self, run_id: str, user_id: str | None, *, request_id: str | None = None) -> AgentRunResult:
+    def get_run(self, run_id: str, user_id: str | None, *, request_id: str | None = None,
+                market: str | None = None) -> AgentRunResult:
         snapshot = self._snapshot(run_id)
         self._require_owned(snapshot, user_id)
         self._ensure_indexed(run_id, user_id)
-        result = self._result_from_snapshot(run_id, snapshot, request_id)
+        stream = _stream_market.get()
+        if market is None and stream and stream[:2] == (run_id, user_id):
+            market = stream[2]
+        result = self._result_from_snapshot(run_id, snapshot, request_id, market=market)
         if snapshot.values.get("control_required"):
             reason = self._registry.authorizer.run_control(run_id, required=True)
             from src.agent.run_control import RunControlStore
@@ -721,10 +820,23 @@ class AgentApplicationService:
             return False
 
     def _result_from_snapshot(self, run_id, snapshot, request_id, *,
-                              latency_ms: int | None = None) -> AgentRunResult:
-        return _to_result(run_id, dict(snapshot.values or {}),
-                          request_id, awaiting=self._is_awaiting(snapshot),
-                          latency_ms=latency_ms)
+                              latency_ms: int | None = None, market=...) -> AgentRunResult:
+        state = dict(snapshot.values or {})
+        result = _to_result(run_id, state, request_id, awaiting=self._is_awaiting(snapshot), latency_ms=latency_ms)
+        if result.pending_action and result.pending_action.get("type") == "confirm_role":
+            # A producing turn has just written its trusted market. A status read
+            # supplies the current account preference, including explicit absence.
+            try:
+                self._registry.require_current(state, state.get("market") if market is ... else market)
+            except RoleConfirmationExpiredError:
+                self._stop_result(result, STATUS_FAILED)
+                result.resolved_occupation = None
+                result.sources = []
+                result.citations = []
+                result.warnings.append(_ROLE_RESTART)
+            else:
+                result.pending_action = {k: v for k, v in result.pending_action.items() if k != _ROLE_BINDING}
+        return result
 
 
 def _build_preparation_context(state: dict) -> dict | None:

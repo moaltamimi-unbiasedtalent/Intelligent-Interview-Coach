@@ -465,3 +465,273 @@ def test_resume_survives_service_recreation_with_sqlite_saver():
     done = svc_b.resume(run_id, "u1", {"action_id": aid, "decision": "select", "selected_role": "Product Manager"})
     assert done.status == "completed"
     conn_b.close()
+
+
+@pytest.mark.parametrize("eligible", [False, True])
+def test_role_choices_in_tool_messages_pending_actions_and_restored_checkpoints(monkeypatch, eligible, tmp_path):
+    from contextlib import closing
+
+    from langgraph.checkpoint.sqlite import SqliteSaver
+
+    from src import knowledge_approval as ka
+    from src.api.routes.agent import _to_response
+    from src.copilot.knowledge.roles import RoleRepository
+    from tests.test_source_approval_02d import ROLE_NAMES, ROLE_QUERY, _role_service as career_roles, record, register
+
+    monkeypatch.setattr(ka, "approval_mode", lambda environ=None: ka.MODE_ENFORCED)
+    repo = RoleRepository(":memory:")
+    try:
+        ka.install_synthetic_register(register(record("onet", "US", features=["role_definition"])))
+        origin = "official_local" if eligible else "synthetic_fixture"
+        career = career_roles(repo, {"onet": [origin], "esco": ["official_local"]})
+        model = _scripted(("SearchCareerKnowledge", {"query": ROLE_QUERY}))
+
+        def service(connection):
+            return _svc(model, career=career, checkpointer=SqliteSaver(connection))
+
+        path = tmp_path / "role.sqlite"
+        with closing(sqlite3.connect(path, check_same_thread=False)) as conn:
+            result = service(conn).run(AgentRunRequest(goal=ROLE_QUERY, market="US", user_id="u1"))
+        with closing(sqlite3.connect(path, check_same_thread=False)) as conn:
+            restored = service(conn)
+            current = restored.get_run(result.run_id, "u1", market="US")
+            state = restored._snapshot(result.run_id).values
+            for item in (result, current):
+                public = _to_response(item).model_dump_json()
+                assert "Hidden Operations Managers" not in public
+                assert not item.sources and not item.citations
+                if eligible:
+                    assert set(item.pending_action["options"]) == ROLE_NAMES
+                    assert not state.get("retrieval_cache")
+                else:
+                    assert item.pending_action is None and not item.resolved_occupation
+                    assert all(name not in public for name in ROLE_NAMES)
+            assert "Hidden Operations Managers" not in repr(state)
+            if not eligible:
+                assert all(name not in repr(state) for name in ROLE_NAMES)
+    finally:
+        ka.clear_synthetic_register()
+        repo.close()
+
+
+@pytest.fixture
+def saved_roles(monkeypatch, tmp_path):
+    """Offer choices through the real tool and reopen the saved interrupt on a new connection."""
+    from contextlib import closing
+
+    from langgraph.checkpoint.sqlite import SqliteSaver
+
+    from src import knowledge_approval as ka
+    from src.copilot.knowledge.roles import RoleRepository
+    from tests.test_source_approval_02d import ROLE_NAMES, ROLE_QUERY, _role_service as career_roles, record, register
+
+    monkeypatch.setattr(ka, "approval_mode", lambda environ=None: ka.MODE_ENFORCED)
+    try:
+        ka.install_synthetic_register(register(record("onet", "US", features=["role_definition"])))
+        with closing(RoleRepository(":memory:")) as repo:
+            career = career_roles(repo, {"onet": ["official_local"]})
+            path = tmp_path / "choices.sqlite"
+            model = _scripted(("SearchCareerKnowledge", {"query": ROLE_QUERY}))
+
+            def service(conn):
+                return _svc(model, career=career, checkpointer=SqliteSaver(conn))
+
+            with closing(sqlite3.connect(path, check_same_thread=False)) as first:
+                run = service(first).run(AgentRunRequest(goal=ROLE_QUERY, market="US", user_id="17"))
+                assert set(run.pending_action["options"]) == ROLE_NAMES
+                assert "_role_binding_v1" not in repr(run)
+            with closing(sqlite3.connect(path, check_same_thread=False)) as second:
+                restored = service(second)
+                selection = dict(action_id=run.pending_action["action_id"], decision="select",
+                                 selected_role=run.pending_action["options"][0])
+                yield restored, run, selection, career._service.knowledge_coordinator
+    finally:
+        ka.clear_synthetic_register()
+
+
+def _role_status(service, run_id, market):
+    from src.api.routes.agent import get_agent_run
+
+    return get_agent_run(principal=SimpleNamespace(career_geography=market), run_id=run_id,
+                         service=service, user_id=17, request_id="fixture")
+
+
+def test_current_confirmation_survives_reopen_and_continuation(saved_roles):
+    svc, run, decision, _ = saved_roles
+    for _ in range(2):
+        visible = _role_status(svc, run.run_id, "US")
+        assert visible.pending_action and visible.pending_action.options == run.pending_action["options"]
+        assert "_role_binding_v1" not in visible.model_dump_json()
+    with pytest.raises(RunNotFoundError):
+        svc.get_run(run.run_id, "18", market="US")
+    with pytest.raises(RunNotFoundError):
+        svc.resume(run.run_id, "18", decision, market="US")
+    assert svc.resume(run.run_id, "17", decision, market="US").status == "completed"
+    assert svc._snapshot(run.run_id).values["confirmed_target_role"] == decision["selected_role"]
+    assert svc.continue_run(run.run_id, "17", "Continue.", market="US").status == "completed"
+
+
+@pytest.mark.parametrize("change", ["revoked", "DE", "UK", None, "synthetic", "unknown", "unreadable", "changed_code"])
+def test_stale_role_confirmation_cannot_be_shown_or_selected(saved_roles, monkeypatch, change):
+    from src import knowledge_approval as ka
+
+    svc, run, decision, coord = saved_roles
+    market = change if change in ("DE", "UK", None) else "US"
+    before = svc._snapshot(run.run_id)
+    assert _role_status(svc, run.run_id, "US").pending_action
+    if change == "revoked":
+        ka.clear_synthetic_register()
+    elif change in ("synthetic", "unknown"):
+        monkeypatch.setitem(coord._origins, "onet", ["synthetic_fixture"] if change == "synthetic" else [])
+    elif change == "unreadable":
+        monkeypatch.setattr(coord, "role_repo", None)
+    elif change == "changed_code":
+        # A catalogue replacement may preserve the displayed names but change their identities.
+        from src.copilot.knowledge.roles import NormalisedOccupation, RoleRepository
+
+        replacement = RoleRepository(":memory:")
+        for i, title in enumerate(run.pending_action["options"]):
+            replacement.add_occupation(NormalisedOccupation(title=title, source_id="onet", occupation_code=f"onet:new{i}",
+                                                             aliases=["Operations Manager"]))
+        monkeypatch.setattr(coord, "role_repo", replacement)
+    try:
+        for _ in range(2):
+            visible = _role_status(svc, run.run_id, market)
+            assert visible.status == "failed" and not visible.pending_action and not visible.awaiting_human_input
+            assert any("Start a new run" in warning for warning in visible.warnings)
+            assert all(name not in visible.model_dump_json() for name in run.pending_action["options"])
+        with pytest.raises(RunNotResumableError, match="Start a new run"):
+            svc.resume(run.run_id, "17", decision, market=market)
+        after = svc._snapshot(run.run_id)
+        assert before.config == after.config and before.values == after.values
+    finally:
+        if change == "changed_code":
+            replacement.close()
+
+
+def test_eligibility_lost_during_decision_validation(saved_roles, monkeypatch):
+    from src.application import agent_service
+
+    svc, run, decision, coord = saved_roles
+    validate = agent_service.validate_decision
+
+    def change_after_validation(*args):
+        value = validate(*args)
+        monkeypatch.setitem(coord._origins, "onet", ["synthetic_fixture"])
+        return value
+
+    monkeypatch.setattr(agent_service, "validate_decision", change_after_validation)
+    with pytest.raises(RunNotResumableError, match="Start a new run"):
+        svc.resume(run.run_id, "17", decision, market="US")
+    assert not svc._snapshot(run.run_id).values.get("confirmed_target_role")
+
+
+@pytest.mark.parametrize("origin", ["synthetic_fixture", "official_local"])
+def test_same_scope_legacy_confirmation_without_proof_is_refused(monkeypatch, origin):
+    from contextlib import closing
+
+    from src import knowledge_approval as ka
+    from src.agent.tooling import retrieval_scope
+    from src.copilot.knowledge.roles import RoleRepository
+    from tests.test_source_approval_02d import ROLE_QUERY, _role_service as career_roles
+
+    monkeypatch.setattr(ka, "approval_mode", lambda environ=None: ka.MODE_ENFORCED)
+    assert not ka.current().enabled
+    with closing(RoleRepository(":memory:")) as repo:
+        app = career_roles(repo, {"onet": [origin]})
+        model = _scripted(("SearchCareerKnowledge", {"query": ROLE_QUERY}))
+        svc = _svc(model, career=app)
+        # Simulate the original title-only response, with the original unstamped action.
+        with monkeypatch.context() as legacy:
+            old = FakeCareer(ambiguous=True, candidates=["Coastal Operations Managers", "Regional Operations Managers"])
+            legacy.setattr(app, "search_knowledge", old.search_knowledge)
+            legacy.setattr(svc._registry, "validate_and_run", svc._registry._registry.validate_and_run)
+            run = svc.run(AgentRunRequest(goal=ROLE_QUERY, market="US", user_id="17"))
+        prior = svc._snapshot(run.run_id).values
+        assert prior["retrieval_scope"] == retrieval_scope("US")
+        pending = prior["pending_action"]
+        assert "_role_binding_v1" not in pending and len(pending["options"]) == 2
+        status = _role_status(svc, run.run_id, "US")
+        assert not status.pending_action and not run.pending_action
+        assert all(name not in status.model_dump_json() for name in pending["options"])
+        decision = dict(action_id=pending["action_id"], decision="select", selected_role=pending["options"][0])
+        with pytest.raises(RunNotResumableError, match="Start a new run"):
+            svc.resume(run.run_id, "17", decision, market="US")
+        assert svc._snapshot(run.run_id).values == prior
+
+
+@pytest.mark.parametrize("service", [_handoff_service, lambda: _memory_proposal_service(_memory())])
+def test_role_recheck_does_not_invalidate_unrelated_actions(service, monkeypatch):
+    from src.copilot.service import CareerIntelligenceService
+
+    monkeypatch.setattr(CareerIntelligenceService, "current_role_binding", lambda *a: pytest.fail("unrelated role lookup"))
+    svc = service()
+    run = svc.run(AgentRunRequest(goal="Help me practise", target_role="Senior Product Manager", user_id="9"))
+    assert svc.get_run(run.run_id, "9", market="DE").pending_action == run.pending_action
+    assert svc.resume(run.run_id, "9", {"action_id": run.pending_action["action_id"], "decision": "reject"}).status == "completed"
+
+
+@pytest.mark.parametrize("change", ["proof", "query", "ordering", "corrupt"])
+def test_unverifiable_role_confirmation_is_not_authority(saved_roles, monkeypatch, change):
+    svc, run, decision, _ = saved_roles
+    original = svc._snapshot(run.run_id)
+    values = dict(original.values)
+    pending = values["pending_action"] = dict(values["pending_action"])
+    if change == "proof":
+        del pending["_role_binding_v1"]
+    elif change == "query":
+        del values["last_retrieval_query"]
+    elif change == "ordering":
+        pending["options"] = pending["options"][::-1]
+    else:
+        pending["_role_binding_v1"] = "0" * 64
+    with monkeypatch.context() as altered:
+        altered.setattr(svc, "_snapshot", lambda _: original._replace(values=values))
+        assert not _role_status(svc, run.run_id, "US").pending_action
+        with pytest.raises(RunNotResumableError, match="Start a new run"):
+            svc.resume(run.run_id, "17", decision, market="US")
+    assert svc._snapshot(run.run_id).values == original.values
+
+
+def test_role_confirmation_market_on_stream_reconnect(saved_roles, monkeypatch, tmp_path):
+    import asyncio
+
+    from src.api.routes.agent import stream_agent_events
+
+    from src.copilot import constants
+    from src.copilot.knowledge import origins
+
+    svc, run, _, coord = saved_roles
+    # Worker threads open their own read-only connections to the same synthetic catalogue.
+    path = tmp_path / "stream-roles.db"
+    copy = sqlite3.connect(path)
+    try:
+        coord.role_repo._conn.backup(copy)
+    finally:
+        copy.close()
+    monkeypatch.setattr(constants, "ROLE_DB_PATH", str(path))
+    monkeypatch.setattr(origins, "load_origins", lambda: coord._origins)
+    monkeypatch.setattr(svc._registry._career, "_service", None)
+
+    async def events(rid, owner, request_id, after, serialize):
+        result = await asyncio.to_thread(svc.get_run, rid, owner, request_id=request_id)
+        yield serialize(result)
+
+    manager = SimpleNamespace(require_owned=lambda rid, owner: None, events=events)
+    monkeypatch.setattr(svc, "streaming", lambda: manager)
+
+    async def read(market):
+        response = await stream_agent_events(principal=SimpleNamespace(career_geography=market),
+                                             run_id=run.run_id, user_id=17, service=svc,
+                                             request_id="fixture", last_event_id=-1)
+        result = await anext(response.body_iterator)
+        assert not svc.get_run(run.run_id, "17").pending_action
+        return result
+
+    async def concurrent():
+        local, foreign = await asyncio.gather(read("US"), read("DE"))
+        assert local["pending_action"]["options"] == run.pending_action["options"]
+        assert not foreign["pending_action"] and foreign["status"] == "failed"
+        assert not (await read(None))["pending_action"]
+
+    asyncio.run(concurrent())
