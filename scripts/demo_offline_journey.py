@@ -20,6 +20,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -33,6 +34,21 @@ import httpx  # noqa: E402
 
 DATA = ROOT / "evaluations/demo/synthetic_demo_candidate.json"
 PASSWORD = "demo-passphrase-synthetic-1"
+
+# Independent expectations for this synthetic journey only. A changed fixture must
+# not redefine what the two scripted answers are allowed to assert.
+_MARKER = re.compile(r"\[[1-9][0-9]*\]")
+_SKILLS_CLAIM = "Data analysts need SQL for querying databases, statistics for interpreting results and visualisation tools for dashboards"
+_SKILLS_DOC = {
+    "id": "d_skills_en", "source_id": "fx_doc_skills_en", "title": "Data analyst skills",
+    "source_url": "https://fixtures.invalid/fx_doc_skills_en", "document_type": "skills",
+    "language": "en", "country": "", "year": None,
+    "text": _SKILLS_CLAIM + ". Python is common for cleaning data.",
+}
+_TASKS = ("Clean and prepare data", "Build dashboards", "Communicate findings")
+_TASK_TEXT = "Typical tasks/responsibilities: " + "; ".join(_TASKS)
+_TASK_CLAIM = "A Data Analyst prepares data, builds dashboards and communicates findings"
+_TASK_SOURCE = ("fx_roles", "[Synthetic] Occupation catalogue", "https://fixtures.invalid/fx_roles", "Fixture publisher")
 
 
 class _Block:
@@ -85,7 +101,71 @@ class Journey:
         self.steps.append({"step": number, "title": title, "components": components, "checks": checks})
 
 
-def _scripted_agent_model(script, final_text):
+def _skills_marker(retrieved, citations, document):
+    """Keep the original marker only if the demo document survived the agent projection."""
+    if retrieved is None or document != _SKILLS_DOC or not isinstance(citations, list):
+        return None
+    for ref in citations:
+        if (not isinstance(ref, dict) or not isinstance(ref.get("marker"), str)
+                or not _MARKER.fullmatch(ref["marker"])
+                or not all(isinstance(ref.get(key), str) and ref[key].strip() for key in ("source", "title"))):
+            return None
+    items = [item for item in retrieved.evidence if item.evidence_id == document["id"]]
+    if len(items) != 1 or items[0].evidence_type != "narrative":
+        return None
+    item = items[0]
+    if (item.source_id, item.source_title, item.source_url, item.text) != (
+        document["source_id"], document["title"], document["source_url"], document["text"]
+    ):
+        return None
+    matches = [c for c in citations if c["source"] == item.source_url and c["title"] == item.source_title]
+    if len(matches) != 1 or matches[0].get("page") is not None:
+        return None
+    marker = matches[0]["marker"]
+    if (sum(c["marker"] == marker for c in citations) == 1
+            and [c for c in retrieved.citations if c.marker == marker or c.chunk_id == item.evidence_id] == [item.to_citation(marker)]):
+        return marker
+    return None
+
+
+def _task_marker(fixture, messages):
+    """Recover the original number from the actual structured evidence sent for synthesis."""
+    roles = [role for role in fixture["occupations"] if role["code"] == "fx:da" or role["title"] == "Data Analyst"]
+    if len(roles) != 1:
+        return None
+    role = roles[0]
+    if (role["code"], role["title"], role["source_id"], role["tasks"]) != ("fx:da", "Data Analyst", "fx_roles", list(_TASKS)):
+        return None
+    sources = [(s["source_id"], s.get("title"), s.get("source_url"), s.get("publisher"))
+               for s in fixture["manifest"] if s["source_id"] == "fx_roles"]
+    if sources != [_TASK_SOURCE]:
+        return None
+    blocks = [block for message in messages if message["role"] == "user" for block in message["content"].split("\n\n")
+              if block.startswith("[STRUCTURED ROLE EVIDENCE] ")]
+    if len(blocks) != 1:
+        return None
+    lines = [line.partition(" ") for line in blocks[0].splitlines()[1:]]
+    matches = [number for number, _, text in lines if text == _TASK_TEXT and _MARKER.fullmatch(number)]
+    if len(matches) == 1 and sum(number == matches[0] for number, _, _ in lines) == 1:
+        return matches[0]
+    return None
+
+
+def _task_cited(response, marker):
+    """The returned citation must resolve to the one complete Data Analyst task record."""
+    items = [item for item in response.evidence if item.evidence_type == "role_task" or item.evidence_id == "fx:da:tasks"]
+    if not marker or len(items) != 1:
+        return False
+    item = items[0]
+    return (
+        (item.evidence_id, item.evidence_type, item.retrieval_lane) == ("fx:da:tasks", "role_task", "structured_role")
+        and (item.occupation_code, item.occupation_title, item.text) == ("fx:da", "Data Analyst", _TASK_TEXT)
+        and (item.source_id, item.source_title, item.source_url, item.publisher) == _TASK_SOURCE
+        and response.citations == [item.to_citation(marker)]
+    )
+
+
+def _scripted_agent_model(script, finish):
     from langchain_core.messages import AIMessage, ToolMessage
 
     class Scripted:
@@ -97,7 +177,12 @@ def _scripted_agent_model(script, final_text):
             if done < len(script):
                 step = script[done]
                 return AIMessage(content="", tool_calls=[{"name": step["name"], "args": step.get("args", {}), "id": f"demo{done}"}])
-            return AIMessage(content=final_text)
+            payload = next((m.content for m in reversed(messages) if isinstance(m, ToolMessage)), None)
+            try:
+                observation = json.loads(payload) if isinstance(payload, str) else None
+            except json.JSONDecodeError:
+                observation = None
+            return AIMessage(content=finish(observation.get("citations") if isinstance(observation, dict) else None))
 
     return Scripted()
 
@@ -108,6 +193,7 @@ class DemoCareer:
 
     def __init__(self, world, data) -> None:
         self.world, self.data = world, data
+        self.retrieved = None
 
     @staticmethod
     def _ok(value):
@@ -140,7 +226,8 @@ class DemoCareer:
         return self._ok(InterviewQuestionSet(role=role, categories=[QuestionCategory(name="Behavioural", questions=[self.data["interview"]["scripted_question"]])]))
 
     def search_knowledge(self, req, *, progress=None):
-        return self.world.service(responder=None).retrieve_evidence(req.query)
+        self.retrieved = self.world.service(responder=None).retrieve_evidence(req.query)
+        return self.retrieved
 
 
 def run_journey() -> dict:
@@ -190,21 +277,40 @@ def run_journey() -> dict:
                       {"name": "AnalyzeCandidateGaps", "args": {"candidate_background": data["candidate_background"]}},
                       {"name": "BuildPreparationPlan", "args": data["preparation"]},
                       {"name": "SearchCareerKnowledge", "args": {"query": data["knowledge_questions"]["supported"]}}]
-            final = ("Here is your preparation outline. Your strongest match is reporting and stakeholder communication; the main gap is Python, so spend your first hours on SQL practice and one "
-                     "stakeholder-explanation story. A Data Analyst prepares data, builds dashboards and communicates findings [1].")
-            svc = AgentApplicationService(model_factory=lambda: _scripted_agent_model(script, final), career_service=career)
+            # The synthetic role catalogue is withheld by Mo. Cite the retrieved skills document instead.
+            documents = [doc for doc in corpus["fixture"]["documents"] if doc["id"] == _SKILLS_DOC["id"]]
+            skills = documents[0] if len(documents) == 1 else None
+
+            def finish(citations):
+                marker = _skills_marker(career.retrieved, citations, skills)
+                if not marker:
+                    return localized.insufficient_message("en")
+                return ("Here is your preparation outline. Your strongest match is reporting and stakeholder communication; the main gap is Python, so spend your first hours on SQL practice and one "
+                        f"stakeholder-explanation story. {_SKILLS_CLAIM} {marker}.")
+
+            svc = AgentApplicationService(model_factory=lambda: _scripted_agent_model(script, finish), career_service=career)
             res = svc.run(AgentRunRequest(goal="Help me prepare for this Data Analyst interview.", job_description=data["job_description"], candidate_background=data["candidate_background"],
                                           user_id="demo-candidate", conversation_language="en"))
+            marker = _skills_marker(career.retrieved, res.citations, skills)
             J.step(2, "Preparation with Mo (LangGraph agent, controlled tools, agentic retrieval)",
                    {"LangGraph agent graph, tool allow-list, guards, step bound": "REAL", "Agent LLM": "MOCKED (scripted tool calls and final text)", "Gap analysis and preparation plan": "REAL (deterministic)",
                     "Job analysis, question generation": "MOCKED structured results", "SearchCareerKnowledge retrieval": "REAL over a synthetic fixture corpus (offline hash embedder)", "Human approval": "available; not triggered in this path"},
                    [f"Tools executed in order: {', '.join(res.tools_used)}.", f"Status: {res.status}. Retrieval used: {res.retrieval_used}. Evidence items: {len(res.sources)}; citations: {len(res.citations)}.",
                     f"Mo's answer (after the post-answer grounding policy): \"{res.response}\"", f"Response class (internal): {res.response_class}."],
                    {"tools_in_order": res.tools_used == [s["name"] for s in script], "completed": res.status == "completed", "retrieval_used": bool(res.retrieval_used),
-                    "citation_matches_evidence": len(res.citations) >= 1 and "[1]" in res.response})
+                    "citation_matches_evidence": bool(marker and res.response == finish(res.citations)
+                                                      and f"{_SKILLS_CLAIM} {marker}." in res.response
+                                                      and res.response_class == "EVIDENCE_BACKED_ANSWER")})
             # ---------------------------------------------------------------- 3 Knowledge retrieval and grounded answer
+            task_marker = None
+            task_answer = f"{localized.section_headings('en')[0]} {_TASK_CLAIM}"
+
             def reply_supported(messages):
-                return ModelReply(content=f"{localized.section_headings('en')[0]} A Data Analyst prepares data, builds dashboards and communicates findings [1]. SQL and statistics are core skills [1].")
+                nonlocal task_marker
+                task_marker = _task_marker(corpus["fixture"], messages)
+                if not task_marker:
+                    return ModelReply(content=localized.insufficient_message("en"))
+                return ModelReply(content=f"{task_answer} {task_marker}.")
 
             ans = world.service(responder=reply_supported).answer(data["knowledge_questions"]["supported"], conversation_language="en")
 
@@ -219,7 +325,8 @@ def run_journey() -> dict:
                    [f"Question: \"{data['knowledge_questions']['supported']}\" -> class {ans.trace.response_class}, {len(ans.response.citations)} citation(s) to retrieved evidence.",
                     f"Question: \"{data['knowledge_questions']['unsupported_geography']}\" (no Canadian compensation evidence exists) -> class {ans2.trace.response_class}. The scripted reply offered an unsourced salary estimate; "
                     f"the policy layer removed the offer and added the localized guidance: \"{ans2.response.answer.splitlines()[-1]}\""],
-                   {"supported_answer_cited": ans.trace.response_class == "EVIDENCE_BACKED_ANSWER" and len(ans.response.citations) >= 1,
+                   {"supported_answer_cited": (ans.trace.response_class == "EVIDENCE_BACKED_ANSWER" and len(ans.response.citations) >= 1
+                                               and _task_cited(ans.response, task_marker) and ans.response.answer == f"{task_answer} {task_marker}."),
                     "unsupported_is_an_abstention": ans2.trace.response_class.startswith("ABSTENTION"),
                     "no_estimate_offer_survives": not any(GP.offers_unsourced_estimate(s) for _, s in GP._units(ans2.response.answer)) and not GP.money_figures(ans2.response.answer)})
         # ---------------------------------------------------------------- 4 and 5 Interview practice and feedback

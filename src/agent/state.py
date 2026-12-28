@@ -30,6 +30,8 @@ class AgentState(TypedDict, total=False):
     user_id: str | None
     # Owner-validated run metadata, never set by a tool or model.
     opportunity_id: int | None
+    market: str | None
+    retrieval_scope: str
 
     # Request context (short-term).
     goal: str

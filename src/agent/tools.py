@@ -27,7 +27,11 @@ a synthesized answer.
 
 from __future__ import annotations
 
+import hashlib
+import json
+import re
 from typing import Any, Callable
+from urllib.parse import urlsplit
 
 from pydantic import BaseModel, Field
 
@@ -42,7 +46,7 @@ from src.agent.human import (
     approve_memory_action,
     confirm_role_action,
 )
-from src.agent.tooling import ToolContext, ToolOutcome
+from src.agent.tooling import ToolContext, ToolOutcome, retrieval_scope
 
 Handler = Callable[[BaseModel, ToolContext], ToolOutcome]
 
@@ -275,6 +279,289 @@ def _retrieval_taint(result: Any) -> dict[str, Any]:
     }
 
 
+_ROLE_FACETS = {"description": "role_definition", "tasks": "role_task", "activity": "activity",
+                "skills": "skill", "knowledge": "knowledge", "tech": "technology"}
+
+
+def _role_link(e, entry, identities, trace):
+    """Check the resolved role, catalogue and provenance together, including labelled demos."""
+    from src.copilot import constants
+    from src.copilot.knowledge.evidence_integrity import (
+        ORIGIN_SYNTHETIC, ORIGIN_VERIFIED_REAL, QUALIFICATION_NOT_QUALIFIED,
+    )
+    from src.copilot.knowledge.retrieval import _RoleBinding
+
+    binding = getattr(e, "_role_binding", None)
+    if not isinstance(binding, _RoleBinding) or binding.text != e.text or not isinstance(e.metadata, dict):
+        return False
+    meta = e.metadata
+    integrity = meta.get("integrity")
+    code, _, facet = e.evidence_id.rpartition(":")
+    if (getattr(entry, "storage_target", None) != constants.LANE_STRUCTURED_ROLE or not isinstance(integrity, dict)
+            or (code, e.occupation_title, e.source_id, e.evidence_type) != (
+                binding.code, binding.title, binding.source, binding.category)
+            or binding.source not in getattr(trace, "sources_considered", ()) or binding.origin != integrity.get("origin_class")
+            or integrity.get("qualification") not in (None, QUALIFICATION_NOT_QUALIFIED)
+            or e.authority_level != entry.authority_level
+            or (e.version is not None and (e.version != binding.edition or e.version != entry.version))
+            or (e.reference_year is not None and (e.reference_year != binding.year or e.reference_year != entry.reference_year))
+            or not code or not e.occupation_title
+            or (code, e.occupation_title) not in identities or code != e.occupation_code
+            or _ROLE_FACETS.get(facet.split("-", 1)[0]) != e.evidence_type
+            or not e.source_url or e.source_url != entry.source_url
+            or not e.publisher or e.publisher != entry.publisher
+            or integrity.get("source_id") != e.source_id or e.country != entry.country
+            or integrity.get("country") != e.country or integrity.get("geography") != e.geography
+            or integrity.get("edition") != e.version or integrity.get("reference_year") != e.reference_year
+            or e.geography != entry.region or e.region != entry.region):
+        return False
+    if meta.get("data_origin") == ORIGIN_SYNTHETIC:
+        return (integrity.get("origin_class") == ORIGIN_SYNTHETIC
+                and integrity.get("source_backed") is False
+                and e.source_title == f"{entry.title} (synthetic sample)")
+    return (integrity.get("origin_class") == ORIGIN_VERIFIED_REAL and integrity.get("source_backed") is True
+            and meta.get("data_origin") in (None, ORIGIN_VERIFIED_REAL) and e.source_title == entry.title)
+
+
+def _role_qualification(e, entry, market, selected) -> tuple[bool, str | None]:
+    """Only the current source decision may supply a public qualification."""
+    from src import knowledge_approval as ka
+
+    key = ka.source_key(None, entry.source_id)
+    if (requested := ka.normalise_market(selected)) and requested != market:
+        return False, None
+    if not key or ka.source_key(e.metadata, e.source_id) != key:
+        return False, None
+    decision = ka.decide(ka.current(), key, market, source_country=entry.country)
+    if not decision.allowed:
+        return False, None
+    expected = label = None
+    if decision.labelled_unqualified:
+        expected = "UNQUALIFIED"
+    elif decision.general_information:
+        expected = "NON_EU_GENERAL_INFORMATION"
+        label = ka.US_GENERAL_INFORMATION_LABEL
+    if e.metadata.get("source_qualification") != expected or e.metadata.get("source_qualification_label") != label:
+        return False, None
+    return True, expected
+
+
+def _destination_key(url: str | None):
+    """Compare catalogue destinations locally. Never rewrite a displayed document URL."""
+    if not url:
+        return None
+    try:
+        parts = urlsplit(url)
+        if parts.scheme == "https" and parts.hostname:
+            port = 443 if parts.port is None else parts.port
+            return parts.scheme, parts.hostname, port, parts.path or "/", parts.query
+    except ValueError:
+        pass  # An unparseable reference can only match its exact catalogue spelling.
+    return url
+
+
+def _destination_consistent(e, entries, *, named_id=False):
+    """Reject a competing registered owner, allowing shared roots and independent documents."""
+    from src import knowledge_approval as ka
+
+    if not entries or not e.source_url:
+        return True
+    key = _destination_key(e.source_url)
+    owners = {item.source_id.casefold() for item in entries.values() if _destination_key(item.source_url) == key}
+    if not owners:
+        return True
+    source = e.source_id.casefold()
+    registered = {item.source_id.casefold() for item in entries.values()}
+    if named_id or source in registered:
+        return source in owners
+    # Check the registered owner of an edition as well as any publisher claim.
+    # Keep the full document ID for provenance and governed records distinct.
+    if ":" in source and not source.startswith(ka.GOVERNED_PREFIX):
+        manifest_id = (ka.source_key(e.metadata, e.source_id) or "").casefold()
+        if manifest_id in registered and manifest_id not in owners:
+            return False
+    # Older opaque document IDs may carry a catalogue ID or a publisher as their label.
+    label = (e.publisher or "").strip().casefold()
+    claims = {item.source_id.casefold() for item in entries.values()
+              if label and label in (item.source_id.casefold(), item.publisher.casefold())}
+    return not claims or not owners.isdisjoint(claims)
+
+
+def _source_consistent(e, entries):
+    """Compare structured provenance with the producer's catalogue before trusting a regenerated citation."""
+    from src.copilot import constants
+    from src.copilot.knowledge.evidence_integrity import ORIGIN_SYNTHETIC
+
+    if e.retrieval_lane == constants.LANE_STRUCTURED_ROLE:
+        return entries is not None  # _role_link checks the catalogue, private binding and occupation.
+    if "integrity" in e.metadata:
+        integrity = e.metadata["integrity"]
+        if not isinstance(integrity, dict) or integrity.get("source_id") != e.source_id:
+            return False
+        if e.evidence_type == "compensation":
+            # Compare each producer field to its own snapshot. Geography can be
+            # regional, and older snapshots may carry only a source identifier.
+            for field in ("country", "geography", "reference_year"):
+                if field in integrity and integrity[field] != getattr(e, field):
+                    return False
+    if any(e.metadata.get(key, e.source_id) != e.source_id for key in ("manifest_source_id", "source_id")):
+        return False
+    # Vector chunks cite the document they came from, not a catalogue landing page.
+    if e.retrieval_lane == constants.LANE_VECTOR and e.evidence_type == "narrative":
+        return _destination_consistent(e, entries)
+    if entries is None:
+        return False
+    if (e.evidence_type == "compensation" and e.evidence_id.startswith("comp:")
+            and not e.evidence_id.startswith(f"comp:{e.source_id}:")):
+        return False
+    entry = entries.get(e.source_id)
+    if entry is None:
+        # Older opaque references may lack a catalogue record. A structured
+        # integrity claim, however, requires an independently identifiable source.
+        return "integrity" not in e.metadata and _destination_consistent(e, entries)
+    title = entry.title
+    if e.metadata.get("data_origin") == ORIGIN_SYNTHETIC:
+        title += " (synthetic sample)"
+    return (e.source_url == entry.source_url and e.publisher == entry.publisher
+            and e.source_title == title)
+
+
+def _verified_citation(e, c, marker, *, single, entries):
+    if not isinstance(e.metadata, dict):
+        return None
+    if e.evidence_type == "compensation" and e.country and e.geography:
+        from src.copilot.knowledge.countries import detect_country_code
+        from src.copilot.knowledge.evidence_integrity import geography_applicable
+
+        # A matching snapshot can itself contain conflicting jurisdictions.
+        # Check both tags before accepting even a pre-lane citation.
+        country = detect_country_code(e.country) or e.country
+        geography = e.geography
+        if len(geography) == 3:  # The tag policy resolves longer names and regional codes.
+            geography = detect_country_code(geography) or geography
+        if not geography_applicable(geography, country):
+            return None
+    expected = e.to_citation(marker)
+    named = single and entries is not None and e.source_url and e.source_title and c.source_url == e.source_url
+    # Pre-lane results use independent document IDs. Rebuild the public
+    # reference only for an unambiguous source ID, label and destination.
+    if (named and not e.retrieval_lane and not e.publisher and not e.metadata
+            and c.title == c.source == e.source_title and e.source_id.casefold() == c.source.casefold()
+            and c.page is None and c.language is None and c.version == e.version):
+        return expected if _destination_consistent(e, entries, named_id=True) else None
+    if not _source_consistent(e, entries):
+        return None
+    if c == expected:
+        return expected
+    # A legacy display name must not supply a second destination.
+    if (not named or not e.publisher or not e.publisher.strip()
+            or re.search(r"//|:|[\w-]+\.[a-zA-Z]{2,}\b", e.publisher)):
+        return None
+    entry = entries.get(e.source_id)
+    if entry and e.publisher != entry.publisher:
+        return None
+    if not entry and e.evidence_type != "narrative":
+        # An opaque ID cannot authorize a known publisher at another destination.
+        destinations = {_destination_key(item.source_url) for item in entries.values()
+                        if item.publisher.casefold() == e.publisher.strip().casefold()}
+        if destinations and _destination_key(e.source_url) not in destinations:
+            return None
+    return c if c == expected.model_copy(update={"source": e.publisher, "title": e.source_title}) else None
+
+
+def _knowledge_projection(result, trace, selected_market=None):
+    """Validate marker and source relationships before publishing any part of an item."""
+    from collections import Counter
+
+    from src.copilot import constants
+    from src.copilot.knowledge import manifest
+    from src.copilot.knowledge.evidence_integrity import ORIGIN_SYNTHETIC
+    from src.copilot.security.injection import SURFACE_CHUNK, scan_text
+
+    remaining = constants.MAX_CONTEXT_CHARS
+    facts, sources, citations = [], [], []
+    missing = set(getattr(trace, "missing_facets", ()))
+    if getattr(trace, "quarantined_chunks", 0):
+        missing.add("screened content")
+    items, refs = result.evidence or [], result.citations or []
+    if len(items) > _MAX_EVIDENCE:
+        missing.add("additional evidence")
+    by_marker = {c.marker: c for c in refs}
+    counts = Counter(c.marker for c in refs)
+    if len(refs) > len(items) and counts.keys() - {f"[{i}]" for i in range(1, len(items) + 1)}:
+        missing.add("source evidence")
+    identities = set(zip(getattr(trace, "occupation_candidate_codes", ()),
+                         getattr(trace, "occupation_candidates", ())))
+    try:
+        entries = {item.source_id: item for item in manifest.load_manifest()} if items else {}
+    except (OSError, ValueError):
+        entries = None
+    verified = []
+    for i, e in enumerate(items[:_MAX_EVIDENCE], 1):
+        marker = f"[{i}]"
+        c = by_marker.get(marker)
+        role = e.retrieval_lane == constants.LANE_STRUCTURED_ROLE
+        code, _, facet = e.evidence_id.rpartition(":")
+        # A public round-trip loses private attributes. The original occupational
+        # identifier still cannot be relabelled as generic evidence.
+        role_id = (code and facet.split("-", 1)[0] in _ROLE_FACETS
+                   and (code == e.occupation_code or (code, e.occupation_title) in identities))
+        role_category = e.evidence_type in _ROLE_FACETS.values()
+        reason = e.evidence_type if role_category else ("role evidence" if role else "source evidence")
+        if (not e.evidence_id or not c or counts[marker] != 1
+                or (not role and (role_category or role_id or hasattr(e, "_role_binding")))):
+            missing.add(reason)
+            continue
+        c = _verified_citation(e, c, marker, single=not role and len(items) == len(refs) == 1, entries=entries)
+        if c is None:
+            missing.add(reason)
+            continue
+        qualification = None
+        if role:
+            entry = entries.get(e.source_id)
+            if (not _role_link(e, entry, identities, trace)
+                    or not e.text.strip()
+                    or scan_text(e.text, surface=SURFACE_CHUNK).flagged):
+                missing.add(e.evidence_type if role_category else "role evidence")
+                continue
+            eligible, qualification = _role_qualification(e, entry, trace.source_approval_market, selected_market)
+            if not eligible:
+                missing.add(e.evidence_type)
+                continue
+        verified.append((e, c, role, qualification))
+
+    # Count only validated pairs. A relabelled item cannot suppress its valid neighbour.
+    keys = Counter((e.source_id, e.evidence_id) for e, *_ in verified)
+    for e, c, role, qualification in verified:
+        if keys[e.source_id, e.evidence_id] != 1:
+            missing.add("source evidence")
+            continue
+        if role:
+            if len(e.text) > remaining:
+                missing.add(e.evidence_type)
+                continue
+            if e.metadata.get("data_origin") == ORIGIN_SYNTHETIC:
+                missing.add(e.evidence_type)
+            else:
+                remaining -= len(e.text)
+                facts.append({"marker": c.marker, "type": e.evidence_type, "text": e.text,
+                              "country": e.country, "qualification": qualification})
+        sources.append({"title": e.source_title, "source_url": e.source_url, "evidence_type": e.evidence_type,
+                        "geography": e.geography, "occupation_title": e.occupation_title,
+                        "reference_year": e.reference_year})
+        citations.append({"marker": c.marker, "title": c.title, "source": c.source, "page": c.page})
+    return sources, citations, facts, sorted(missing)
+
+
+def _eligibility_failure(usage=None):
+    return ToolOutcome(
+        result={"error": "Knowledge eligibility changed. Start a new run."},
+        state_patch={"retrieval_used": True, "last_error": "knowledge_eligibility_changed",
+                     "evidence": [], "citations": [], "pending_action": None},
+        summary="Eligibility changed", usage=usage,
+    )
+
+
 def _search_career_knowledge(career_service) -> Handler:
     def handler(args: SearchCareerKnowledge, ctx: ToolContext) -> ToolOutcome:
         query = (args.query or "").strip()
@@ -286,17 +573,25 @@ def _search_career_knowledge(career_service) -> Handler:
         # shared across users or runs). A materially different question (different
         # country/role/seniority/recency) has different query text ⇒ a different key ⇒
         # a miss (see _normalise_query).
-        key = _normalise_query(query)
+        scope = retrieval_scope(ctx.market)
+        if ctx.retrieval_scope is not None and ctx.retrieval_scope != scope:
+            return _eligibility_failure()
+        # Never replay an observation cached before publisher binding.
+        identity = ("bound-role-v1", _normalise_query(query), scope, ctx.user_id,
+                    ctx.run_id, ctx.confirmed_target_role)
+        key = hashlib.sha256(json.dumps(identity).encode()).hexdigest()
         cache = list(ctx.retrieval_cache or [])
         hit = next((e for e in cache if e.get("key") == key), None)
         if hit is not None:
-            ev = list(hit.get("evidence") or [])
-            cit = list(hit.get("citations") or [])
+            observation = hit["observation"]
+            ev, cit = observation["sources"], observation["citations"]
+            if scope != retrieval_scope(ctx.market):
+                return _eligibility_failure()
             return ToolOutcome(
-                result={"has_evidence": bool(ev), "sources": ev, "citations": cit,
-                        "reused": True, "insufficient_evidence": hit.get("insufficient", not ev)},
+                result={**observation, "reused": True},
                 state_patch={"retrieval_used": True, "last_retrieval_query": query,
                              "evidence": ev, "citations": cit,
+                             "untrusted_context": hit["risk"],
                              "resolved_occupation": hit.get("resolved_occupation"),
                              "resolved_geography": hit.get("resolved_geography")},
                 summary=f"reused prior retrieval ({len(ev)} sources)",
@@ -319,7 +614,7 @@ def _search_career_knowledge(career_service) -> Handler:
             result, retrieval_usage = capture_tool_usage(
                 "SearchCareerKnowledge",
                 lambda: career_service.search_knowledge(KnowledgeSearchRequest(
-                    query=query,
+                    query=query, market=ctx.market,
                     job_description=ctx.job_description,
                     candidate_background=ctx.candidate_background,
                 )))
@@ -329,6 +624,9 @@ def _search_career_knowledge(career_service) -> Handler:
         except Exception as exc:  # noqa: BLE001 - never leak a raw retrieval/provider error
             raise AgentToolError("Career knowledge could not be searched.",
                                  category=TOOL_FAILURE_EXECUTION_FAILED) from exc
+
+        if scope != retrieval_scope(ctx.market):
+            return _eligibility_failure(retrieval_usage)
 
         # A blocked retrieval (the query itself tripped the injection guard) is safe
         # DATA for the agent, not a tool crash.
@@ -349,27 +647,17 @@ def _search_career_knowledge(career_service) -> Handler:
                 cache="miss",  # the pipeline was invoked; nothing cacheable is stored
             )
 
-        sources = [
-            {
-                "title": e.source_title,
-                "source_url": e.source_url,
-                "evidence_type": e.evidence_type,
-                "geography": e.geography,
-                "occupation_title": e.occupation_title,
-                "reference_year": e.reference_year,
-            }
-            for e in (result.evidence or [])[:_MAX_EVIDENCE]
-        ]
-        citations = [
-            {"marker": c.marker, "title": c.title, "source": c.source, "page": c.page}
-            for c in (result.citations or [])
-        ]
+        trace = getattr(result, "trace", None)
+        sources, citations, facts, missing = _knowledge_projection(result, trace, ctx.market)
         has_evidence = bool(sources or citations)
         # NOTE: no synthesized answer here — retrieval returns evidence only; the
         # LangGraph agent decides how to use/explain it.
         observation = {
             "has_evidence": has_evidence,
-            "insufficient_evidence": bool(getattr(result, "insufficient_evidence", not has_evidence)),
+            "insufficient_evidence": bool(missing or getattr(result, "insufficient_evidence", not has_evidence)),
+            "facts": facts,
+            "missing": missing,
+            "market": getattr(trace, "source_approval_market", None),
             "sources": sources,
             "citations": citations,
         }
@@ -387,6 +675,8 @@ def _search_career_knowledge(career_service) -> Handler:
         # candidates come from the pipeline trace (public occupation titles).
         candidates = list(getattr(getattr(result, "trace", None), "occupation_candidates", []) or [])
         clarifying = bool(getattr(result, "clarify", None)) and len(candidates) > 1 and not ctx.confirmed_target_role
+        if scope != retrieval_scope(ctx.market):
+            return _eligibility_failure(retrieval_usage)
         if clarifying:
             observation["clarify"] = result.clarify
             patch["pending_action"] = confirm_role_action(candidates)
@@ -397,11 +687,10 @@ def _search_career_knowledge(career_service) -> Handler:
             # safe, already-bounded evidence/citations are stored (never keys are logged).
             entry = {
                 "key": key,
-                "evidence": sources,
-                "citations": citations,
+                "observation": observation,
+                "risk": patch["untrusted_context"],
                 "resolved_occupation": patch["resolved_occupation"],
                 "resolved_geography": patch["resolved_geography"],
-                "insufficient": observation["insufficient_evidence"],
             }
             patch["retrieval_cache"] = (cache + [entry])[-_RETRIEVAL_CACHE_MAX:]
         return ToolOutcome(

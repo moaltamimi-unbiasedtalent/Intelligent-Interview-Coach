@@ -233,3 +233,26 @@ def test_delete_run_foreign_user_is_404(client):
     assert client.delete(f"/api/v1/agent/runs/{run_id}", headers=BOB).status_code == 404
     # Still there for the owner.
     assert client.get(f"/api/v1/agent/runs/{run_id}", headers=ALICE).status_code == 200
+
+
+def test_agent_uses_account_geography_and_stops_stale_resume(client, monkeypatch):
+    from types import SimpleNamespace
+
+    principal = SimpleNamespace(career_geography="DE")
+    client.app.dependency_overrides[deps.get_current_principal] = lambda: principal
+    seen = []
+    original = _FakeCareer.search_knowledge
+
+    def observe(self, req, **kwargs):
+        seen.append(req.market)
+        return original(self, req, **kwargs)
+
+    monkeypatch.setattr(_FakeCareer, "search_knowledge", observe)
+    run = client.post("/api/v1/agent/run", json={"goal": "Prep", "conversation_language": "en"}, headers=ALICE).json()
+    assert seen == ["DE"]
+    url = f"/api/v1/agent/runs/{run['run_id']}/resume"
+    decision = {"action_id": run["pending_action"]["action_id"], "decision": "select", "selected_role": "Product Manager"}
+    principal.career_geography = "US"
+    assert client.post(url, json=decision, headers=ALICE).status_code == 409
+    principal.career_geography = "DE"
+    assert client.post(url, json=decision, headers=ALICE).status_code == 200

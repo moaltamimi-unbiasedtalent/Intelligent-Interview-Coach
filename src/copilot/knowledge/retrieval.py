@@ -16,6 +16,8 @@ import os
 import re
 from dataclasses import dataclass, field
 
+from pydantic import PrivateAttr
+
 from src.copilot import constants
 from src.copilot.knowledge import manifest as km
 from src.copilot.knowledge.resolver import (
@@ -27,10 +29,31 @@ from src.copilot.knowledge.resolver import (
 from src.copilot.knowledge.router import RetrievalLane, detect_country, source_priority
 from src.copilot.knowledge.transitions import compare_occupations
 from src.copilot.models import KnowledgeEvidence
+from src.copilot.security.injection import SURFACE_CHUNK, scan_text
+from src.copilot.security.rag_guard import injection_risk_from_scan
 
 __all__ = ["StructuredRetrievalCoordinator", "StructuredOutcome", "build_default_coordinator"]
 
 _MAX_ITEMS = 12  # cap list-valued evidence so context stays bounded
+
+
+@dataclass(frozen=True)
+class _RoleBinding:
+    """Private snapshot from the matched occupation row, independent of public metadata."""
+
+    code: str
+    title: str
+    source: str
+    category: str
+    origin: str
+    edition: str | None
+    year: int | None
+    text: str = field(repr=False)
+    values: tuple[str, ...] = field(repr=False)
+
+
+class _RoleEvidence(KnowledgeEvidence):
+    _role_binding: _RoleBinding = PrivateAttr()
 
 
 @dataclass
@@ -47,6 +70,12 @@ class StructuredOutcome:
     notes: list[str] = field(default_factory=list)
     insufficient: bool = False
     clarify: bool = False
+    missing_facets: list[str] = field(default_factory=list)
+    # Exact item boundaries survive filtering and ranking without splitting on
+    # punctuation in legitimate task descriptions. Never sent to the model.
+    role_values: dict[str, tuple[str, ...]] = field(default_factory=dict, repr=False)
+    withheld_values: int = 0
+    max_value_risk: float = 0.0
 
 
 # Geographies that are not a single nation (a supra-national aggregate such as Cedefop's EU figures, global or unspecified material) may be shown as
@@ -143,7 +172,8 @@ class StructuredRetrievalCoordinator:
             text = "[SYNTHETIC SAMPLE DATA, not official data] " + text
             m = {**m, "title": f"{m['title']} (synthetic sample)"}
             metadata = {**(metadata or {}), "data_origin": "synthetic_fixture"}
-        return KnowledgeEvidence(
+        evidence_class = _RoleEvidence if lane == RetrievalLane.STRUCTURED_ROLE else KnowledgeEvidence
+        return evidence_class(
             evidence_id=eid, text=text, source_id=source_id, source_title=m["title"],
             source_url=m["url"], publisher=m["publisher"], evidence_type=etype,
             retrieval_lane=lane, authority_level=m["authority"],
@@ -192,7 +222,10 @@ class StructuredRetrievalCoordinator:
                 self._role_or_comp_compensation(query, country, out)
             # VECTOR: nothing structured; the service runs the vector lane.
         except Exception as exc:  # noqa: BLE001 - structured retrieval never crashes the turn
+            out.insufficient = True
             out.notes.append(f"Structured retrieval degraded: {type(exc).__name__}")
+        if out.withheld_values:
+            out.notes.append("Some occupational evidence was withheld by content screening.")
         if out.country and out.evidence:
             # P10D-R1: a COUNTRY-BOUND item (statistic, projection, licence, the entry-education or outlook attribute of a national handbook) tagged to another nation is never returned
             # for a question that names a country: the education and outlook lanes returned the US handbook for UK, German and EU questions. Definitions are not country-bound.
@@ -233,22 +266,41 @@ class StructuredRetrievalCoordinator:
         if sid not in out.sources_considered:
             out.sources_considered.append(sid)
 
+        def safe(value: str) -> bool:
+            scan = scan_text(value, surface=SURFACE_CHUNK)
+            if not scan.flagged:
+                return True
+            out.withheld_values += 1
+            out.max_value_risk = max(out.max_value_risk, injection_risk_from_scan(scan))
+            out.insufficient = True
+            return False
+
         def emit(key, kind, label, values, score):
             if requested and kind not in requested:
                 return
-            items = [v.strip() for v in values if isinstance(v, str) and v.strip()]
-            if items:
-                out.evidence.append(self._evidence(
+            items = [v.strip() for v in values if isinstance(v, str) and v.strip() and safe(v)]
+            bounded = tuple(items[:_MAX_ITEMS])
+            text = label + ": " + "; ".join(bounded)
+            if bounded and safe(text):
+                evidence = self._evidence(
                     eid=f"{code}:{key}", source_id=sid, lane=RetrievalLane.STRUCTURED_ROLE,
-                    etype=kind, occ_title=title, occ_code=code, score=score,
-                    text=label + ": " + "; ".join(items[:_MAX_ITEMS])))
+                    etype=kind, occ_title=title, occ_code=code, score=score, text=text)
+                # Private attributes survive model_copy (context fitting) but are
+                # excluded from the public evidence schema and serialization.
+                entry = self._meta.get(sid)
+                evidence._role_binding = _RoleBinding(
+                    code, title, sid, kind, self.origin_class_of(sid),
+                    getattr(entry, "version", None) if getattr(entry, "version_policy", None) == "pinned" else None,
+                    getattr(entry, "reference_year", None), evidence.text, bounded,
+                )
+                out.evidence.append(evidence)
+                out.role_values[evidence.evidence_id] = bounded
 
         description = occ.get("description")
         if isinstance(description, str) and description.strip() and (not requested or "role_definition" in requested):
-            from src.copilot.security.injection import SURFACE_CHUNK, scan_text
-
-            overview = description.strip()[:constants.MAX_CONTEXT_CHARS // 4]
-            if not scan_text(overview, surface=SURFACE_CHUNK).flagged:
+            # A disallowed suffix must invalidate the whole stored value.
+            if safe(description):
+                overview = description.strip()[:constants.MAX_CONTEXT_CHARS // 4]
                 emit("description", "role_definition", "Role overview", [overview], 3.2)
         emit("tasks", "role_task", "Typical tasks/responsibilities", occ.get("tasks") or [], 3.0)
         skills, tools = [], []
@@ -318,12 +370,15 @@ class StructuredRetrievalCoordinator:
                 break
         provided = {e.evidence_type for e in out.evidence}
         missing = [key for key, kinds in (fields or {}).items() if not provided.intersection(kinds)]
+        out.missing_facets.extend(missing)
         if missing or not out.evidence:
             out.insufficient = True
             out.notes.append("No matching occupational evidence for " + ", ".join(sorted(missing) or ["this role"]) + ".")
 
     def _role_or_comp_compensation(self, query, country, out) -> None:
         if self.comp_repo is None:
+            out.insufficient = True
+            out.missing_facets.append("compensation")
             out.notes.append("No compensation store available.")
             return
         resolved = out.resolved or self._resolve(query, country, out)
@@ -347,6 +402,11 @@ class StructuredRetrievalCoordinator:
         rows = _filter(country) if country else _filter(None)
         out.structured_queries.append(
             f"compensation.filter(title~{variants}, country={country!r})")
+        if not rows:
+            out.insufficient = True
+            out.missing_facets.append("compensation")
+            if not country:
+                out.notes.append("No official occupation-specific compensation data available.")
         if not rows and country:
             # Requested a specific country but have no record for it: do not fake it, and
             # NEVER substitute another nation's official statistics (§18/§36 — e.g. US BLS
