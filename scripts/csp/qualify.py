@@ -47,13 +47,37 @@ EDGE_FAILURES = frozenset({"edge_tls_unavailable", "edge_http_unavailable",
                            "edge_route_mismatch", "edge_not_stable",
                            "edge_deadline_exceeded", "edge_deadline_guard_unavailable"})
 
+# A short lowercase exception message can still be private. Only qualifier codes
+# may be exported. Never copy a foreign exception's class name into the summary.
+FAILURE_CODES = EDGE_FAILURES | {
+    "invalid_manifest_schema", "unexpected_database_head", "csp_command_failed",
+    "unexpected_edge_config", "linux_local_docker_host_required", "new_output_directory_required",
+    "reserved_api_origin_required", "insufficient_docker_capacity", "baseline_web_build_failed",
+    "private_topology_required", "internal_network_required", "invalid_browser_phase",
+    "before_after_browser_qualification_failed", "synthetic_credentials_in_service_logs",
+    "running_image_mismatch", "non_root_identity_mismatch", "cleanup_label_mismatch",
+}
+
 
 class EdgeDeadlineExceeded(TimeoutError):
     pass
 
 
+class _ProbeClockError(Exception):
+    """Distinguish a failed clock read from genuine expiry and operational errors."""
+
+
+def _clock_now():
+    # Tag the origin before a command, TLS, HTTP or metadata handler can
+    # interpret the exception type or message as a recoverable refusal.
+    try:
+        return time.monotonic()
+    except Exception as exc:
+        raise _ProbeClockError from exc
+
+
 def remaining(deadline, cap=2):
-    seconds = deadline - time.monotonic()
+    seconds = deadline - _clock_now()
     if seconds <= 0:
         raise EdgeDeadlineExceeded("edge_deadline_exceeded")
     return min(cap, seconds)
@@ -64,6 +88,91 @@ def edge_failure(error):
     if isinstance(error, EdgeDeadlineExceeded):
         return "edge_deadline_exceeded"
     return str(error) if type(error) is ValueError and str(error) in EDGE_FAILURES else "edge_route_mismatch"
+
+
+class _MalformedInspection(ValueError):
+    """The command returned metadata that cannot be used for this poll."""
+
+
+class _InspectionCommandError(ValueError):
+    """Only failures from the command itself may use the operational retry path."""
+
+    def __init__(self, cause):
+        super().__init__()
+        self.timed_out = isinstance(cause, (TimeoutError, subprocess.TimeoutExpired))
+
+
+def _failure_kind(exc):
+    # Only fixed categories cross the diagnostic boundary, even for tool errors.
+    if isinstance(exc, _InspectionCommandError):
+        return "timeout" if exc.timed_out else "operation_error"
+    if isinstance(exc, (TimeoutError, subprocess.TimeoutExpired)):
+        return "timeout"
+    if isinstance(exc, http.client.HTTPException):
+        return "http_protocol"
+    if isinstance(exc, (_MalformedInspection, json.JSONDecodeError, UnicodeError, KeyError, IndexError, TypeError, AttributeError)):
+        return "malformed_metadata"
+    if isinstance(exc, (OSError, subprocess.SubprocessError)):
+        return "operation_error"
+    if type(exc) is ValueError and len(exc.args) == 1 and type(exc.args[0]) is str:
+        if exc.args[0] in EDGE_FAILURES or exc.args[0] == "cleanup_label_mismatch":
+            return "refused"
+        if exc.args[0] == "csp_command_failed":
+            return "command_failed"
+    return "unexpected_exception"
+
+
+def _recoverable_inspection(exc):
+    if type(exc) is ValueError and len(exc.args) == 1 and type(exc.args[0]) is str:
+        return exc.args[0] in EDGE_FAILURES or exc.args[0] == "csp_command_failed"
+    return isinstance(exc, (EdgeDeadlineExceeded, _InspectionCommandError, _MalformedInspection))
+
+
+def _inspection_command(command, *args, **kwargs):
+    # Evaluate deadlines before entering this boundary. A fault in the clock or
+    # address validator must never be treated as a temporary command failure.
+    try:
+        return command(*args, **kwargs)
+    except EdgeDeadlineExceeded:
+        raise
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise _InspectionCommandError(exc) from None
+
+
+def _inspection_id(compose, role, deadline):
+    raw = _inspection_command(compose, "ps", "-q", role, timeout=remaining(deadline)).stdout
+    try:
+        return raw.decode().strip()
+    except UnicodeDecodeError:
+        raise _MalformedInspection from None
+
+
+def _inspection_integer(value):
+    # The decoder passes only JSON integer tokens here. Python's digit limit
+    # raises plain ValueError, which must not make unrelated ValueErrors retryable.
+    try:
+        return int(value)
+    except ValueError:
+        raise _MalformedInspection from None
+
+
+def _inspection_record(command, deadline):
+    raw = _inspection_command(run, command, timeout=remaining(deadline)).stdout
+    try:
+        records = json.loads(raw, parse_int=_inspection_integer)
+    except (json.JSONDecodeError, UnicodeDecodeError):
+        raise _MalformedInspection from None
+    if not isinstance(records, list) or not records or not isinstance(records[0], dict):
+        raise _MalformedInspection
+    return records[0]
+
+
+def _inspection_field(record, key, expected=dict):
+    # Only the decoded shape can be malformed. No caller code runs under
+    # an exception handler for missing keys or incompatible field types.
+    if not isinstance(record, dict) or not isinstance(record.get(key), expected):
+        raise _MalformedInspection
+    return record[key]
 
 
 def private_edge_address(address):
@@ -375,12 +484,18 @@ def _probe_response(transport, role):
         response.close()
 
 
-def edge_probe(address, context, hostname, path, role, *, deadline=None):
+def edge_probe(address, context, hostname, path, role, *, deadline=None, evidence=None):
     """One pinned verified HTTPS request, no signals, DNS, proxy or retry."""
+    if evidence is None:
+        evidence = {}
+    evidence["failure_detail"] = "origin"
     require((hostname, path, role) in EDGE_ORIGINS, "edge_route_mismatch")
+    evidence["failure_detail"] = "private_address"
     require(private_edge_address(address), "edge_route_mismatch")
+    evidence["failure_detail"] = "tls"
     require(context.check_hostname and context.verify_mode == ssl.CERT_REQUIRED, "edge_tls_unavailable")
-    deadline = min(deadline, time.monotonic() + 2) if deadline is not None else time.monotonic() + 2
+    probe_limit = _clock_now() + 2
+    deadline = min(deadline, probe_limit) if deadline is not None else probe_limit
     try:
         remaining(deadline)
         transport = _EdgeTransport(context, hostname, deadline)
@@ -390,9 +505,15 @@ def edge_probe(address, context, hostname, path, role, *, deadline=None):
         # are local resource guards, with no signal state or cancellation deferral.
         try:
             try:
+                evidence["failure_detail"] = "connect"
                 transport.connect(address)
+                evidence["failure_detail"] = "http_request"
                 transport.request(path, hostname)
-                return _probe_response(transport, role)
+                evidence["failure_detail"] = "http_response"
+                result = _probe_response(transport, role)
+                if result == "ready":
+                    evidence.pop("failure_detail")
+                return result
             finally:
                 transport.close()
         finally:
@@ -400,10 +521,14 @@ def edge_probe(address, context, hostname, path, role, *, deadline=None):
     except EdgeDeadlineExceeded:
         return "edge_deadline_exceeded"
     except ssl.SSLCertVerificationError as exc:
-        return "edge_route_mismatch" if getattr(exc, "verify_code", None) == 62 else "edge_tls_unavailable"
+        mismatch = getattr(exc, "verify_code", None) == 62
+        evidence["failure_detail"] = "tls_hostname" if mismatch else "tls_certificate"
+        return "edge_route_mismatch" if mismatch else "edge_tls_unavailable"
     except ssl.SSLError:
+        evidence["failure_detail"] = "tls"
         return "edge_tls_unavailable"
-    except (OSError, http.client.HTTPException, ValueError, TypeError, OverflowError):
+    except (OSError, http.client.HTTPException, ValueError, TypeError, OverflowError) as exc:
+        evidence["failure_kind"] = _failure_kind(exc)
         return "edge_http_unavailable"
 
 
@@ -466,6 +591,7 @@ class Check:
         self.owns_output = False
         self._phase_deadlines = {}
         self._phase_ready = {}
+        self._terminal_readiness_error = None
         self._browser_attempted = set()
         self.summary = {
             "source_sha": args.sha,
@@ -745,34 +871,50 @@ class Check:
             snapshot["services"][role] = evidence
         self.summary.setdefault("lifecycle_diagnostics", []).append(snapshot)
 
-    def edge_binding(self, *, deadline=None):
+    def edge_binding(self, *, deadline=None, evidence=None):
         """Authenticate the owned running edge and its one internal network.
 
         Identities are used only in memory for stability checks, never diagnostics.
         """
-        deadline = time.monotonic() + 8 if deadline is None else deadline
-        cid = self.compose("ps", "-q", "caddy", timeout=remaining(deadline)).stdout.decode().strip()
+        deadline = _clock_now() + 8 if deadline is None else deadline
+        if evidence is None:
+            evidence = {}
+        evidence["failure_detail"] = "container_lookup"
+        cid = _inspection_id(self.compose, "caddy", deadline)
         require(bool(cid) and len(cid.split()) == 1, "edge_http_unavailable")
-        info = json.loads(run(["docker", "inspect", cid], timeout=remaining(deadline)).stdout)[0]
-        labels = info["Config"]["Labels"]
-        require(labels.get(LABEL) == self.token
-                and labels.get("com.docker.compose.project") == self.project,
-                "edge_route_mismatch")
-        require(info["State"]["Status"] == "running", "edge_http_unavailable")
-        networks = list(info["NetworkSettings"]["Networks"].values())
+        evidence["failure_detail"] = "container_inspect"
+        info = _inspection_record(["docker", "inspect", cid], deadline)
+        evidence["failure_detail"] = "container_owner"
+        labels = _inspection_field(_inspection_field(info, "Config"), "Labels")
+        require(labels.get(LABEL) == self.token, "edge_route_mismatch")
+        evidence["failure_detail"] = "compose_project"
+        require(labels.get("com.docker.compose.project") == self.project, "edge_route_mismatch")
+        evidence["failure_detail"] = "container_state"
+        state = _inspection_field(info, "State")
+        require(_inspection_field(state, "Status", str) == "running", "edge_http_unavailable")
+        evidence["failure_detail"] = "network_count"
+        settings = _inspection_field(info, "NetworkSettings")
+        networks = list(_inspection_field(settings, "Networks").values())
         require(len(networks) == 1, "edge_route_mismatch")
-        address, network = networks[0]["IPAddress"], networks[0]["NetworkID"]
+        evidence["failure_detail"] = "network_metadata"
+        address = _inspection_field(networks[0], "IPAddress", str)
+        network = _inspection_field(networks[0], "NetworkID", str)
+        evidence["failure_detail"] = "private_address"
         require(private_edge_address(address), "edge_route_mismatch")
-        actual = json.loads(run(["docker", "network", "inspect", network], timeout=remaining(deadline)).stdout)[0]
-        require(actual["Internal"] is True and actual["Labels"].get(LABEL) == self.token,
-                "edge_route_mismatch")
+        evidence["failure_detail"] = "network_inspect"
+        actual = _inspection_record(["docker", "network", "inspect", network], deadline)
+        evidence["failure_detail"] = "network_internal"
+        require(_inspection_field(actual, "Internal", bool) is True, "edge_route_mismatch")
+        evidence["failure_detail"] = "network_owner"
+        require(_inspection_field(actual, "Labels").get(LABEL) == self.token, "edge_route_mismatch")
         remaining(deadline)
+        evidence.pop("failure_detail")
         return cid, network, address
 
     def edge_context(self, *, deadline=None):
         # Read only the disposable public CA, in memory. No private key, retained
         # certificate, system trust changes, public CA/DNS or TLS bypass is needed.
-        deadline = time.monotonic() + 2 if deadline is None else deadline
+        deadline = _clock_now() + 2 if deadline is None else deadline
         ca = self.compose("exec", "-T", "caddy", "cat",
                           "/data/caddy/pki/authorities/local/root.crt", timeout=remaining(deadline)).stdout
         require(isinstance(ca, bytes) and 0 < len(ca) <= 16384, "edge_tls_unavailable")
@@ -783,16 +925,21 @@ class Check:
         return context, hashlib.sha256(ca).digest()
 
     def loopback_ready(self, role, *, deadline=None):
-        deadline = time.monotonic() + 6 if deadline is None else deadline
+        deadline = _clock_now() + 6 if deadline is None else deadline
         path = {"api": "http://localhost:8000/api/v1/health",
                 "web": "http://localhost:3000/sign-in"}[role]
-        response = self.compose("exec", "-T", role, "curl", "-fsS", "--max-time",
-                                str(remaining(deadline)), path,
-                                timeout=remaining(deadline), check=False)
-        cid = self.compose("ps", "-q", role, timeout=remaining(deadline)).stdout.decode().strip()
-        state = json.loads(run(["docker", "inspect", cid], timeout=remaining(deadline)).stdout)[0]["State"]
+        response = _inspection_command(self.compose, "exec", "-T", role, "curl", "-fsS", "--max-time",
+                                       str(remaining(deadline)), path,
+                                       timeout=remaining(deadline), check=False)
+        cid = _inspection_id(self.compose, role, deadline)
+        info = _inspection_record(["docker", "inspect", cid], deadline)
+        state = _inspection_field(info, "State")
         remaining(deadline)
-        health = (state.get("Health") or {}).get("Status", "none")
+        health = "none"
+        if state.get("Health") is not None:
+            health = _inspection_field(state, "Health").get("Status", "none")
+            if not isinstance(health, str):
+                raise _MalformedInspection
         return response.returncode == 0 and state.get("Status") == "running" and health in {"healthy", "none"}
 
     def observe_endpoint(self, binding, evidence):
@@ -803,30 +950,60 @@ class Check:
     def edge_round(self, evidence, *, deadline):
         """Both browser-facing routes, bounded responses, stable edge identity."""
         remaining(deadline)
-        binding = self.edge_binding(deadline=deadline)
+        binding = self.edge_binding(deadline=deadline, evidence=evidence)
         self.observe_endpoint(binding, evidence)
         try:
             remaining(deadline)
+            evidence["failure_detail"] = "tls_context"
             context, ca_identity = self.edge_context(deadline=deadline)
+            evidence.pop("failure_detail")
         except EdgeDeadlineExceeded:
             return None, None, "edge_deadline_exceeded"
-        except (OSError, ValueError, ssl.SSLError, subprocess.SubprocessError):
+        except (OSError, ValueError, ssl.SSLError, subprocess.SubprocessError) as exc:
+            evidence["failure_kind"] = _failure_kind(exc)
             return None, None, "edge_tls_unavailable"
         for hostname, path, role in EDGE_ORIGINS:
             remaining(deadline)
-            result = edge_probe(binding[2], context, hostname, path, role, deadline=deadline)
+            evidence["probe_role"] = "web" if role == "web" else "api"
+            result = edge_probe(binding[2], context, hostname, path, role, deadline=deadline, evidence=evidence)
             require(result in EDGE_FAILURES or result == "ready", "edge_route_mismatch")
             evidence["edge_" + role + "_ready"] = result == "ready"
             if result != "ready":
                 return None, None, result
             remaining(deadline)
-            observed = self.edge_binding(deadline=deadline)
+            evidence.pop("probe_role")
+            observed = self.edge_binding(deadline=deadline, evidence=evidence)
             self.observe_endpoint(observed, evidence)
             if observed != binding:
                 evidence["endpoint_changed"] = True
                 return None, None, "edge_not_stable"
         remaining(deadline)
         return binding + (ca_identity,), context, "ready"
+
+    def _terminal_elapsed(self, evidence, start, primary):
+        try:
+            evidence["elapsed_ms"] = self.readiness_elapsed(start)
+        except Exception as measurement:
+            # Keep the last valid measurement. A second fault cannot replace
+            # the original, even when both reads raised the same instance.
+            evidence["elapsed_unavailable"] = True
+            cause = measurement.__cause__ if isinstance(measurement, _ProbeClockError) else measurement
+            raise primary from (None if cause is primary else cause)
+
+    def _abort_probe_clock(self, fault, evidence=None, *, start=None):
+        primary = fault.__cause__
+        self._terminal_readiness_error = primary
+        if evidence is not None:
+            evidence.update(last_failure="unexpected_exception", failure_kind="unexpected_exception")
+            if evidence.get("failure_detail") not in ("api_loopback", "web_loopback"):
+                evidence["failure_detail"] = "deadline"
+            if "stable_observations" in evidence:
+                evidence["stable_observations"] = 0
+                if start is None:
+                    evidence["elapsed_unavailable"] = True
+                else:
+                    self._terminal_elapsed(evidence, start, primary)
+        raise primary from None
 
     def ready(self, phase="before"):
         # Internal HTTP health alone is insufficient. Require two complete HTTPS
@@ -836,25 +1013,37 @@ class Check:
         self.summary["phase"] = "edge_readiness_" + phase
         self._ready_edge = None
         self._observed_endpoint = None
-        start = time.monotonic()
-        deadline = start + READINESS_SECONDS
-        self._phase_deadlines[phase] = deadline
         evidence = {"phase": phase, "attempts": 0, "elapsed_ms": 0, "api_loopback_ready": False,
                     "web_loopback_ready": False, "edge_web_ready": False,
                     "edge_api_ready": False, "endpoint_changed": False,
                     "stable_observations": 0, "last_failure": "edge_http_unavailable"}
         self.summary.setdefault("edge_readiness", []).append(evidence)
+        start = None
+        try:
+            start = _clock_now()
+            self._poll_ready(phase, evidence, start)
+        except _ProbeClockError as fault:
+            self._abort_probe_clock(fault, evidence, start=start)
+
+    def _poll_ready(self, phase, evidence, start):
+        deadline = start + READINESS_SECONDS
+        self._phase_deadlines[phase] = deadline
         previous = None
         last_qualified = None
         for attempt in range(READINESS_ATTEMPTS):
-            if time.monotonic() >= deadline:
+            if _clock_now() >= deadline:
                 evidence["last_failure"] = "edge_deadline_exceeded"
                 break
+            # Report only the final poll. Never attribute a previous fault to this poll.
+            for field in ("failure_detail", "failure_kind", "probe_role"):
+                evidence.pop(field, None)
             evidence.update(attempts=attempt + 1, api_loopback_ready=False,
                             web_loopback_ready=False, edge_web_ready=False, edge_api_ready=False)
             try:
                 for role in ("api", "web"):
+                    evidence["failure_detail"] = role + "_loopback"
                     evidence[role + "_loopback_ready"] = self.loopback_ready(role, deadline=deadline)
+                    evidence.pop("failure_detail")
                 if all(evidence[role + "_loopback_ready"] for role in ("api", "web")):
                     binding, _, category = self.edge_round(evidence, deadline=deadline)
                 else:
@@ -869,22 +1058,34 @@ class Check:
                         evidence["stable_observations"] = 1
                     previous = binding
                     category = "edge_not_stable"
-                    if evidence["stable_observations"] >= 2 and time.monotonic() - start < READINESS_SECONDS:
+                    if evidence["stable_observations"] >= 2 and _clock_now() - start < READINESS_SECONDS:
+                        # Only publish readiness after the final measurement succeeds.
+                        evidence.update(last_failure="none", elapsed_ms=self.readiness_elapsed(start))
                         self._ready_edge = binding
                         self._phase_ready[phase] = binding
-                        evidence.update(last_failure="none", elapsed_ms=self.readiness_elapsed(start))
                         return
                 else:
                     previous = None
                     evidence["stable_observations"] = 0
-            except (ValueError, KeyError, IndexError, TypeError, AttributeError, OSError, subprocess.SubprocessError) as exc:
+            except _ProbeClockError:
+                raise
+            except Exception as exc:
+                evidence["stable_observations"] = 0
+                if not _recoverable_inspection(exc):
+                    # Finalize this poll before unwinding. Keep its stage, completed
+                    # probes and transition history, never a previous poll's result.
+                    evidence.update(last_failure="unexpected_exception", failure_kind="unexpected_exception")
+                    if type(exc) is not ValueError:
+                        self._terminal_readiness_error = exc
+                    self._terminal_elapsed(evidence, start, exc)
+                    raise
+                evidence["failure_kind"] = _failure_kind(exc)
                 previous = None
                 category = edge_failure(exc)
-                evidence["stable_observations"] = 0
             evidence.update(last_failure=category, elapsed_ms=self.readiness_elapsed(start))
             if category == "edge_deadline_guard_unavailable":
                 break
-            if time.monotonic() >= deadline:
+            if _clock_now() >= deadline:
                 evidence["last_failure"] = "edge_deadline_exceeded"
                 break
             if attempt + 1 < READINESS_ATTEMPTS:
@@ -893,14 +1094,14 @@ class Check:
                 except EdgeDeadlineExceeded:
                     evidence["last_failure"] = "edge_deadline_exceeded"
                     break
-        if time.monotonic() >= deadline:
+        if _clock_now() >= deadline:
             evidence["last_failure"] = "edge_deadline_exceeded"
         evidence["elapsed_ms"] = self.readiness_elapsed(start)
         raise ValueError(evidence["last_failure"])
 
     @staticmethod
     def readiness_elapsed(start):
-        return min(120000, max(0, int((time.monotonic() - start) * 1000)))
+        return min(120000, max(0, int((_clock_now() - start) * 1000)))
 
     def phase_deadline(self, phase):
         require(phase in self._phase_deadlines and phase in self._phase_ready, "edge_not_stable")
@@ -919,7 +1120,10 @@ class Check:
             expected = self._phase_ready[phase]
             binding, _, category = self.edge_round(evidence, deadline=deadline)
             remaining(deadline)
+        except _ProbeClockError as fault:
+            self._abort_probe_clock(fault, evidence)
         except (ValueError, KeyError, IndexError, TypeError, AttributeError, OSError, subprocess.SubprocessError) as exc:
+            evidence["failure_kind"] = _failure_kind(exc)
             evidence["last_failure"] = edge_failure(exc)
             raise ValueError(evidence["last_failure"]) from None
         evidence["last_failure"] = category
@@ -945,7 +1149,10 @@ class Check:
         )
         # Last check after handoff and environment preparation: successful
         # probes cannot authorize a process launch after the original deadline.
-        remaining(self.phase_deadline(phase))
+        try:
+            remaining(self.phase_deadline(phase))
+        except _ProbeClockError as fault:
+            self._abort_probe_clock(fault, self.summary["browser_edge_handoffs"][-1])
         self._browser_attempted.add(phase)
         result = run(
             [
@@ -984,6 +1191,9 @@ class Check:
         # retry navigation or relaunch it; even a passing browser cannot mask drift.
         try:
             stable = self.edge_binding() == self._phase_ready[phase][:3]
+        except _ProbeClockError as fault:
+            self.summary[phase + "_edge_stable_after_browser"] = False
+            self._abort_probe_clock(fault)
         except (ValueError, KeyError, IndexError, TypeError, AttributeError, OSError, subprocess.SubprocessError):
             stable = False
         self.summary[phase + "_edge_stable_after_browser"] = stable
@@ -991,6 +1201,13 @@ class Check:
         return passed
 
     def execute(self):
+        try:
+            self._execute()
+        except _ProbeClockError as fault:
+            # Deadline-bound lifecycle inspection and seeding between phases.
+            self._abort_probe_clock(fault)
+
+    def _execute(self):
         self.summary["phase"] = "start_disposable_auth_topology"
         self.created = True
         self.compose("up", "-d", "caddy", timeout=180)
@@ -1073,6 +1290,7 @@ class Check:
             return
         # Refuse deletion if any resource in this Compose project lacks its own label.
         for resource in ("container", "volume", "network"):
+            self.summary["cleanup_detail"] = resource + "_list"
             ids = (
                 run(
                     [
@@ -1089,6 +1307,7 @@ class Check:
                 .split()
             )
             for identity in ids:
+                self.summary["cleanup_detail"] = resource + "_inspect"
                 item = json.loads(
                     run(["docker", resource, "inspect", identity]).stdout
                 )[0]
@@ -1097,8 +1316,11 @@ class Check:
                     if resource == "container"
                     else item["Labels"]
                 )
+                self.summary["cleanup_detail"] = resource + "_owner"
                 require(labels.get(LABEL) == self.token, "cleanup_label_mismatch")
+        self.summary["cleanup_detail"] = "compose_down"
         self.compose("down", "--volumes", "--remove-orphans", timeout=90)
+        self.summary.pop("cleanup_detail")
         self.summary["cleanup"] = "owned_project_only_PASS"
 
 
@@ -1113,16 +1335,21 @@ def main():
         check.execute()
     except Exception as exc:
         # Bounded code only: never serialize external exception/credential payloads.
-        check.summary["failure_class"] = type(exc).__name__
-        import re
-
-        if type(exc) is ValueError and re.fullmatch(r"[a-z_]{1,80}", str(exc)):
-            check.summary["failure_code"] = str(exc)
+        if exc is check._terminal_readiness_error:
+            # Only the exception that terminated this poll has that classification.
+            check.summary["failure_class"] = "unexpected_exception"
+        elif type(exc) is ValueError:
+            check.summary["failure_class"] = "ValueError"
+            if len(exc.args) == 1 and type(exc.args[0]) is str and exc.args[0] in FAILURE_CODES:
+                check.summary["failure_code"] = exc.args[0]
+        else:
+            check.summary["failure_class"] = _failure_kind(exc)
     finally:
+        check._terminal_readiness_error = None
         try:
             check.cleanup()
-        except Exception:
-            check.summary.update(result="FAIL", cleanup="FAILED_REFUSED")
+        except Exception as exc:
+            check.summary.update(result="FAIL", cleanup="FAILED_REFUSED", cleanup_kind=_failure_kind(exc))
         if check.owns_output:
             (check.out / "summary.json").write_text(
                 json.dumps(check.summary, indent=2, sort_keys=True)
