@@ -405,7 +405,7 @@ def edge_harness(monkeypatch, tmp_path):
             h.on_browser()
         return SimpleNamespace(returncode=h.browser_exit, stdout=b"password-canary", stderr=b"cookie-canary")
 
-    def probe(address, context, hostname, path, role, *, deadline=None):
+    def probe(address, context, hostname, path, role, *, deadline=None, evidence=None):
         assert address == h.ip and (hostname, path, role) in Q.EDGE_ORIGINS
         assert deadline is not None and deadline > h.clock
         h.probes.append((hostname, path, role))
@@ -415,6 +415,7 @@ def edge_harness(monkeypatch, tmp_path):
 
     check.compose = compose
     monkeypatch.setattr(Q, "run", command)
+    h.real_probe = Q.edge_probe
     monkeypatch.setattr(Q, "edge_probe", probe)
     return h
 
@@ -745,7 +746,7 @@ def test_slow_handoff_metadata_cannot_open_another_probe(edge_harness, monkeypat
     h.check.ready()
     count = len(h.probes)
     calls = []
-    def consume(*, deadline):
+    def consume(*, deadline, evidence=None):
         calls.append(deadline)
         h.clock = deadline
         return "owned-caddy", h.network, h.ip
@@ -1555,3 +1556,743 @@ def test_trailing_plaintext_in_later_tls_record_is_refused(memory_tls_peer):
     h=memory_tls_peer;h.response_tail=b'late-plaintext-canary'
     assert Q.edge_probe('172.30.0.2',h.context,*Q.EDGE_ORIGINS[0])=='edge_http_unavailable'
     assert all(raw.fileno()==-1 for raw in h.opened)
+
+
+@pytest.mark.parametrize("fault,detail,kind", [
+    ("owner", "container_owner", "refused"),
+    ("project", "compose_project", "refused"),
+    ("count", "network_count", "refused"),
+    ("address", "private_address", "refused"),
+    ("internal", "network_internal", "refused"),
+    ("network_label", "network_owner", "refused"),
+    ("metadata", "network_inspect", "malformed_metadata"),
+    ("timeout", "container_inspect", "timeout"),
+    ("unexpected", "container_inspect", "unexpected_exception"),
+    ("abort", "container_inspect", "unexpected_exception"),
+])
+def test_last_edge_fault_and_cleanup_refusal_are_independent(edge_harness, monkeypatch, fault, detail, kind):
+    h = edge_harness
+    check = h.check
+    original = Q.run
+    down = []
+    compose = check.compose
+
+    def wrapped(*cmd, **kw):
+        if cmd[0] == "down":
+            down.append(True)
+        return compose(*cmd, **kw)
+
+    def command(cmd, **kw):
+        if cmd[1:3] == ["container", "ls"]:
+            return SimpleNamespace(stdout=b"resource-canary")
+        if cmd[1:3] == ["container", "inspect"]:
+            return SimpleNamespace(stdout=b'[{"Config":{"Labels":{}}}]')
+        result = original(cmd, **kw)
+        if cmd == ["docker", "inspect", "owned-caddy"]:
+            if fault == "abort" and check.summary.get("edge_readiness"):
+                raise type("class_canary", (RuntimeError,), {})("message_canary")
+            if fault == "timeout":
+                raise Q.subprocess.TimeoutExpired("canary", 1)
+            if fault == "unexpected":
+                raise ValueError("private-canary")
+            item = json.loads(result.stdout)[0]
+            if fault == "owner":
+                item["Config"]["Labels"][Q.LABEL] = "foreign-canary"
+            if fault == "project":
+                del item["Config"]["Labels"]["com.docker.compose.project"]
+            if fault == "count":
+                item["NetworkSettings"]["Networks"]["extra-canary"] = {}
+            result.stdout = json.dumps([item]).encode()
+        elif cmd[1:3] == ["network", "inspect"]:
+            if fault == "network_label":
+                result.stdout = b'[{"Internal":true,"Labels":{}}]'
+            if fault == "metadata":
+                result.stdout = b"private-canary"
+        return result
+
+    h.internal = fault != "internal"
+    if fault == "address":
+        h.ip = "203.0.113.42"
+    check.compose = wrapped
+    check.prepare = lambda: setattr(check, "owns_output", True)
+    monkeypatch.setattr(Q, "run", command)
+    monkeypatch.setattr(Q, "Check", lambda _args: check)
+    monkeypatch.setattr(Q.argparse.ArgumentParser, "parse_args", lambda _self: check.args)
+    assert Q.main() == 1
+    raw = (check.out / "summary.json").read_text()
+    assert all(v not in raw for v in ("canary", check.token, h.ip, h.network, "owned-caddy"))
+    summary = json.loads(raw)
+    if fault == "abort":
+        assert summary["failure_class"] == "unexpected_exception" and "failure_code" not in summary
+    elif fault == "unexpected":
+        assert summary["failure_class"] == "ValueError" and "failure_code" not in summary
+    else:
+        assert summary["failure_code"] == "edge_route_mismatch"
+    last = summary["edge_readiness"][0]
+    assert last["failure_detail"] == detail and last["failure_kind"] == kind
+    terminal = fault in ("abort", "unexpected")
+    assert last["attempts"] == (1 if terminal else 4) and last["stable_observations"] == 0
+    if terminal:
+        assert last["last_failure"] == "unexpected_exception" and summary["result"] == "FAIL"
+    assert last["api_loopback_ready"] and last["web_loopback_ready"]
+    assert summary["cleanup"] == "FAILED_REFUSED"
+    assert summary["cleanup_detail"] == "container_owner" and summary["cleanup_kind"] == "refused"
+    assert not down and not h.probes and not h.browser_calls
+
+
+@pytest.mark.parametrize("fault,detail,kind", [
+    ("list", "volume_list", "command_failed"),
+    ("inspect", "network_inspect", "timeout"),
+    ("missing", "network_owner", "refused"),
+    ("bad_json", "volume_inspect", "malformed_metadata"),
+    ("unexpected", "network_inspect", "unexpected_exception"),
+    ("down", "compose_down", "operation_error"),
+    ("owned", None, None),
+])
+def test_cleanup_stages_stay_private_and_fail_closed(monkeypatch, tmp_path, fault, detail, kind):
+    check = Q.Check(args(tmp_path))
+    check.out.mkdir()
+    check.created = check.owns_output = True
+    check.prepare = lambda: None
+    check.execute = lambda: check.summary.update(result="PASS")
+    inspections, downs = [], []
+
+    def command(cmd, **kw):
+        resource, op = cmd[1:3]
+        if op == "ls":
+            if fault == "list" and resource == "volume":
+                raise ValueError("csp_command_failed")
+            return SimpleNamespace(stdout=b"resource-canary")
+        assert op == "inspect"
+        inspections.append(resource)
+        if resource == "network":
+            if fault == "inspect":
+                raise Q.subprocess.TimeoutExpired("private-canary", 1)
+            if fault == "unexpected":
+                raise RuntimeError("private-canary")
+        if fault == "bad_json" and resource == "volume":
+            return SimpleNamespace(stdout=b"private-canary")
+        item = {"Labels": {} if fault == "missing" and resource == "network" else {Q.LABEL: check.token}}
+        return SimpleNamespace(stdout=json.dumps([{"Config": item} if resource == "container" else item]).encode())
+
+    def compose(*cmd, **kw):
+        assert cmd == ("down", "--volumes", "--remove-orphans") and kw == {"timeout": 90}
+        assert inspections == ["container", "volume", "network"]
+        downs.append(True)
+        if fault == "down":
+            raise OSError("private-canary")
+
+    check.compose = compose
+    monkeypatch.setattr(Q, "run", command)
+    monkeypatch.setattr(Q, "Check", lambda _args: check)
+    monkeypatch.setattr(Q.argparse.ArgumentParser, "parse_args", lambda _self: check.args)
+    assert Q.main() == (0 if fault == "owned" else 1)
+    raw = (check.out / "summary.json").read_text()
+    assert "canary" not in raw and check.token not in raw
+    saved = json.loads(raw)
+    assert saved.get("cleanup_detail") == detail and saved.get("cleanup_kind") == kind
+    assert saved["cleanup"] == ("owned_project_only_PASS" if fault == "owned" else "FAILED_REFUSED")
+    assert len(downs) == int(fault in ("owned", "down"))
+
+
+@pytest.mark.parametrize("fault,prior,completed", [
+    ("persistent", None, 0), ("once", None, 0), ("abort", None, 0),
+    ("command_type", None, 0), ("abort", "healthy", 0), ("abort", "refused", 0),
+    ("nested", "healthy", 0), ("nested", "refused", 0),
+    ("once", "changed", 1), ("abort", "healthy", 2),
+])
+def test_terminal_inspection_preserves_only_current_poll(edge_harness, monkeypatch, fault, prior, completed):
+    h = edge_harness
+    original = Q.run
+    inspections, waits = [], []
+    sleep = Q.time.sleep
+    h.clock = 16  # Elapsed time must be relative to phase start.
+    h.foreign = prior == "refused"
+    if prior == "changed":
+        h.on_probe = lambda: setattr(h, "network", "replacement-canary")
+
+    def delay(seconds):
+        waits.append(seconds)
+        sleep(seconds)
+        h.foreign = False
+
+    before = {None: 0, "healthy": 3, "refused": 1, "changed": 2}[prior]
+    target = before + completed + 1
+    abort = type("class_canary", (RuntimeError,), {})
+    error = {"nested": RecursionError, "abort": abort, "command_type": TypeError}.get(fault, ValueError)
+
+    def command(cmd, **kw):
+        if cmd == ["docker", "inspect", "owned-caddy"]:
+            inspections.append(h.clock)
+            if fault == "persistent" or len(inspections) == target:
+                h.clock += 0.125
+                if fault == "nested":
+                    return SimpleNamespace(stdout=b"[" * (Q.sys.getrecursionlimit() + 1) + b"private-canary")
+                raise error("message-canary")
+        return original(cmd, **kw)  # Later healthy replies must never be reached.
+
+    monkeypatch.setattr(Q.time, "sleep", delay)
+    monkeypatch.setattr(Q, "run", command)
+    with pytest.raises(error) as caught:
+        h.check.ready()
+    assert type(caught.value) is error
+    last = h.check.summary["edge_readiness"][0]
+    assert last["attempts"] == 1 + int(bool(prior)) and waits == ([1] if prior else [])
+    assert len(inspections) == target
+    assert h.commands.count(("ps", "-q", "api")) == h.commands.count(("ps", "-q", "web")) == last["attempts"]
+    assert last["failure_detail"] == "container_inspect"
+    assert last["failure_kind"] == last["last_failure"] == "unexpected_exception"
+    assert last["elapsed_ms"] == (1125 if prior else 125) and last["stable_observations"] == 0
+    assert last["endpoint_changed"] is (prior == "changed")
+    assert last["api_loopback_ready"] and last["web_loopback_ready"]
+    assert last["edge_web_ready"] is (completed >= 1) and last["edge_api_ready"] is (completed == 2)
+    roles = ["web", "api"]
+    earlier = roles if prior == "healthy" else roles[:1] if prior == "changed" else []
+    assert [p[2] for p in h.probes] == earlier + roles[:completed]
+    assert h.check._ready_edge is None and not h.check._phase_ready and not h.browser_calls
+    raw = json.dumps(h.check.summary)
+    assert all(v not in raw for v in ("canary", h.ip, h.network, h.check.token, h.check.project, "owned-caddy"))
+
+
+@pytest.mark.parametrize("fault,kind", [
+    ("syntax", "malformed_metadata"), ("integer", "malformed_metadata"), ("shape", "malformed_metadata"),
+    ("interrupted", "operation_error"), ("command", "command_failed"), ("timeout", "timeout"),
+])
+def test_recoverable_inspection_still_requires_two_complete_polls(edge_harness, monkeypatch, fault, kind):
+    h = edge_harness
+    original, sleep = Q.run, Q.time.sleep
+    inspections, waits = [], []
+
+    def command(cmd, **kw):
+        if cmd == ["docker", "inspect", "owned-caddy"]:
+            inspections.append(h.clock)
+            if len(inspections) == 1:
+                if fault == "interrupted":
+                    raise InterruptedError("message-canary")
+                if fault == "command":
+                    raise ValueError("csp_command_failed")
+                if fault == "timeout":
+                    raise Q.subprocess.TimeoutExpired("command-canary", 1)
+                data = b'[{"Config":null}]' if fault == "shape" else b"private-canary"
+                if fault == "integer":
+                    digits = Q.sys.get_int_max_str_digits()
+                    data = b'[{"private-canary":' + b"9" * (digits + 1) + b"}]"
+                return SimpleNamespace(stdout=data)
+        return original(cmd, **kw)
+
+    def delay(seconds):
+        waits.append((seconds, h.check.summary["edge_readiness"][0].copy()))
+        sleep(seconds)
+
+    monkeypatch.setattr(Q, "run", command)
+    monkeypatch.setattr(Q.time, "sleep", delay)
+    h.check.ready()
+    assert [s for s, _ in waits] == [1, 1]
+    first = waits[0][1]
+    stage = "container_owner" if fault == "shape" else "container_inspect"
+    assert first["failure_kind"] == kind and first["failure_detail"] == stage
+    assert first["stable_observations"] == 0 and waits[1][1]["stable_observations"] == 1
+    assert inspections == [0, 1, 1, 1, 2, 2, 2]
+    assert [p[2] for p in h.probes] == ["web", "api"] * 2
+    last = h.check.summary["edge_readiness"][0]
+    assert last["attempts"] == 3 and last["stable_observations"] == 2 and last["last_failure"] == "none"
+    assert "failure_kind" not in last and "failure_detail" not in last
+    assert h.check._ready_edge == h.check._phase_ready["before"] and not h.browser_calls
+    raw = json.dumps([waits, h.check.summary])
+    assert all(v not in raw for v in ("canary", h.ip, h.network, h.check.token, h.check.project, "owned-caddy"))
+
+
+def test_last_poll_never_inherits_a_fault(edge_harness, monkeypatch):
+    h = edge_harness
+    h.foreign = True
+    sleep = Q.time.sleep
+
+    def restore(seconds):
+        sleep(seconds)
+        h.foreign = False
+
+    monkeypatch.setattr(Q.time, "sleep", restore)
+    h.check.ready()
+    last = h.check.summary["edge_readiness"][0]
+    assert last["attempts"] == 3 and last["stable_observations"] == 2
+    assert not {"failure_detail", "failure_kind", "probe_role"}.intersection(last)
+
+
+@pytest.mark.parametrize("fault,role,detail,category", [
+    ("hostname", "web", "tls_hostname", "edge_route_mismatch"),
+    ("body", "web", "http_response", "edge_route_mismatch"),
+    ("mime", "web", "http_response", "edge_route_mismatch"),
+    ("trailing", "web", "http_response", "edge_http_unavailable"),
+    ("api", "api", "http_response", "edge_route_mismatch"),
+])
+def test_probe_stage_survives_readiness_without_peer_data(memory_tls_peer, edge_harness, monkeypatch,
+                                                          fault, role, detail, category):
+    peer, h = memory_tls_peer, edge_harness
+    monkeypatch.setattr(Q, "edge_probe", h.real_probe)
+    monkeypatch.setattr(h.check, "edge_context", lambda **kw: (peer.context, b"private-canary"))
+    if fault == "hostname":
+        monkeypatch.setattr(Q, "EDGE_ORIGINS", (("wrong.fixture.invalid", "/sign-in", "web"),))
+    if fault == "body":
+        peer.body = b"private-canary"
+    if fault == "mime":
+        peer.mime = "private-canary"
+    if fault == "trailing":
+        peer.response_tail = b"private-canary"
+    # The API case serves good HTML at both origins, so only the second route fails.
+    with pytest.raises(ValueError, match=f"^{category}$"):
+        h.check.ready()
+    last = h.check.summary["edge_readiness"][0]
+    assert last["failure_detail"] == detail and last["probe_role"] == role
+    assert last["edge_web_ready"] == (role == "api") and not last["edge_api_ready"]
+    assert last["attempts"] == 4 and len(peer.sni) == (8 if role == "api" else 4)
+    assert not h.browser_calls and all(raw.fileno() == -1 for raw in peer.opened)
+    raw = json.dumps(h.check.summary)
+    assert all(v not in raw for v in ("canary", h.ip, h.check.token, *peer.sni))
+
+
+def test_unrecognized_error_code_is_never_public(monkeypatch, tmp_path):
+    check = Q.Check(args(tmp_path))
+    check.out.mkdir()
+    check.owns_output = True
+
+    def refuse():
+        raise ValueError("private_canary")
+
+    check.prepare = refuse
+    monkeypatch.setattr(Q, "Check", lambda _args: check)
+    monkeypatch.setattr(Q.argparse.ArgumentParser, "parse_args", lambda _self: check.args)
+    assert Q.main() == 1
+    raw = (check.out / "summary.json").read_text()
+    assert "private_canary" not in raw and "failure_code" not in json.loads(raw)
+
+
+@pytest.mark.parametrize("error", [TypeError, IndexError, KeyError, AttributeError, RuntimeError])
+@pytest.mark.parametrize("site", ["command", "address", "deadline", "outcome"])
+@pytest.mark.parametrize("recurring", [False, True])
+def test_unexpected_inspection_fault_stays_terminal_in_summary(edge_harness, monkeypatch, site, error, recurring):
+    h = edge_harness
+    check = h.check
+    run, compose, parse = Q.run, check.compose, Q.ipaddress.ip_address
+    h.clock = 16
+    faults, inspections, delays, down = [], [], [], []
+    deadline_read = False
+
+    def inject():
+        if recurring or not faults:
+            faults.append(site)
+            h.clock += 0.25
+            raise error("message-canary")
+
+    def clock():
+        nonlocal deadline_read
+        if deadline_read:
+            deadline_read = False  # Leave the reporting clock available.
+            inject()
+        return h.clock
+
+    def address(value):
+        if site == "address" and value == h.ip:
+            inject()
+        return parse(value)
+
+    class Curl:
+        @property
+        def returncode(self):
+            inject()
+            return 0
+
+    def execute_command(*args, **kw):
+        if args[0] == "down":
+            down.append(True)
+            return
+        response = compose(*args, **kw)
+        if site == "outcome" and args[:4] == ("exec", "-T", "api", "curl"):
+            return Curl()
+        return response
+
+    def command(cmd, **kw):
+        nonlocal deadline_read
+        if cmd[2] == "ls":
+            return SimpleNamespace(stdout=b"item-canary" if recurring else b"")
+        if cmd[1:3] == ["container", "inspect"]:
+            return SimpleNamespace(stdout=b'[{"Config":{"Labels":{}}}]')
+        if cmd[:2] == ["docker", "inspect"]:
+            inspections.append(cmd[-1])
+            if site == "command" and cmd[-1] == "owned-caddy":
+                inject()
+            if site == "deadline" and cmd[-1] == "owned-api":
+                deadline_read = True
+        return run(cmd, **kw)
+
+    def execute():
+        check.ready()
+        check.browser("before")
+
+    check.owns_output = check.created = True
+    check.prepare = lambda: None
+    check.execute = execute
+    check.compose = execute_command
+    monkeypatch.setattr(Q, "run", command)
+    monkeypatch.setattr(Q.ipaddress, "ip_address", address)
+    monkeypatch.setattr(Q.time, "monotonic", clock)
+    monkeypatch.setattr(Q.time, "sleep", delays.append)
+    monkeypatch.setattr(Q, "Check", lambda _args: check)
+    monkeypatch.setattr(Q.argparse.ArgumentParser, "parse_args", lambda _self: check.args)
+    assert Q.main() == 1
+    raw = (check.out / "summary.json").read_text()
+    assert all(v not in raw for v in ("canary", error.__name__, h.ip, h.network, check.token, check.project,
+                                      "owned-api", "owned-web", "owned-caddy", *[r[0] for r in Q.EDGE_ORIGINS]))
+    summary = json.loads(raw)
+    last, = summary["edge_readiness"]
+    loopback = site in ("deadline", "outcome")
+    assert faults == [site] and not delays and not h.probes and not h.browser_calls
+    assert inspections == (["owned-api"] if loopback else ["owned-api", "owned-web", "owned-caddy"])
+    assert last["attempts"] == 1 and last["elapsed_ms"] == 250 and last["stable_observations"] == 0
+    assert last["api_loopback_ready"] == last["web_loopback_ready"] == (not loopback)
+    assert not last["edge_web_ready"] and not last["edge_api_ready"]
+    assert last["failure_detail"] == {"command": "container_inspect", "address": "private_address"}.get(site, "api_loopback")
+    assert summary["failure_class"] == last["last_failure"] == last["failure_kind"] == "unexpected_exception"
+    assert summary["result"] == "FAIL" and "failure_code" not in summary
+    if recurring:
+        assert not down and summary["cleanup"] == "FAILED_REFUSED"
+        assert summary["cleanup_kind"] == "refused" and summary["cleanup_detail"] == "container_owner"
+    else:
+        assert down == [True] and summary["cleanup"] == "owned_project_only_PASS"
+
+
+@pytest.mark.parametrize("site", ["address", "deadline"])
+@pytest.mark.parametrize("error", [OSError, InterruptedError, TimeoutError, Q.subprocess.SubprocessError])
+def test_operation_errors_only_retry_at_command_boundary(edge_harness, monkeypatch, site, error):
+    h = edge_harness
+    run = Q.run
+    faults = []
+
+    def fail():
+        faults.append(site)
+        raise error("message-canary")
+
+    def command(cmd, **kw):
+        response = run(cmd, **kw)
+        if site == "deadline" and cmd == ["docker", "inspect", "owned-api"]:
+            def clock():
+                monkeypatch.setattr(Q.time, "monotonic", lambda: h.clock)
+                fail()
+            monkeypatch.setattr(Q.time, "monotonic", clock)
+        return response
+
+    monkeypatch.setattr(Q, "run", command)
+    if site == "address":
+        monkeypatch.setattr(Q, "private_edge_address", lambda _value: fail())
+    with pytest.raises(error):
+        h.check.ready()
+    last, = h.check.summary["edge_readiness"]
+    assert faults == [site] and last["attempts"] == 1 and last["last_failure"] == "unexpected_exception"
+    assert h.clock == 0 and not h.probes and not h.browser_calls
+
+
+def test_readiness_failure_does_not_classify_a_different_exception(edge_harness, monkeypatch):
+    check = edge_harness.check
+    check.owns_output = True
+    check.prepare = lambda: None
+
+    def execute():
+        with pytest.raises(KeyError):
+            check.ready()
+        check.summary["phase"] = "validate_disposable_compose"
+        raise KeyError("unrelated-canary")
+
+    def broken(*args, **kwargs):
+        raise KeyError("inspection-canary")
+
+    check.execute = execute
+    monkeypatch.setattr(Q, "run", broken)
+    monkeypatch.setattr(Q, "Check", lambda _args: check)
+    monkeypatch.setattr(Q.argparse.ArgumentParser, "parse_args", lambda _self: check.args)
+    assert Q.main() == 1
+    raw = (check.out / "summary.json").read_text()
+    summary = json.loads(raw)
+    assert "canary" not in raw and summary["failure_class"] == "malformed_metadata"
+    assert summary["edge_readiness"][0]["failure_kind"] == "unexpected_exception"
+    assert check._terminal_readiness_error is None
+
+
+# Monotonic reads after the initial binding: pre-TLS, CA command, CA loaded,
+# pre-origin, probe cap, probe entry. Inject at the clock, independent of the
+# exception translation under test.
+@pytest.mark.parametrize("ordinal", [1, 2, 3, 6], ids=["tls", "ca-budget", "ca-loaded", "http"])
+@pytest.mark.parametrize("phase", ["before", "after"])
+@pytest.mark.parametrize("scenario", ["once", "recurring", "handoff", "expiry", "clock_loss"])
+def test_probe_deadline_origin(edge_harness, monkeypatch, ordinal, phase, scenario):
+    h = edge_harness
+    check = h.check
+    if scenario == "handoff":
+        check.ready(phase)
+        h.commands.clear()
+        h.probes.clear()
+    binding, context, run = check.edge_binding, Q.ssl.SSLContext, Q.run
+    waits, faults, caught, transports = [], [], [], []
+    reads = None
+    failure = (TypeError if ordinal == 6 else OSError)("clock-canary")
+    if scenario == "handoff":
+        failure = ValueError("edge_route_mismatch")  # A clock cannot supply a public refusal code.
+
+    def bind(**kwargs):
+        nonlocal reads
+        result = binding(**kwargs)
+        reads = 0
+        return result
+
+    def clock():
+        nonlocal reads
+        if faults and scenario == "clock_loss":
+            raise RuntimeError("measurement-canary")
+        if reads is not None:
+            reads += 1
+            if reads == ordinal and (not faults or scenario == "recurring"):
+                faults.append(ordinal)
+                if scenario == "expiry":
+                    h.clock = check._phase_deadlines[phase]
+                else:
+                    h.clock += .25
+                    raise failure
+        return h.clock
+
+    def verified_context(protocol):
+        item = context(protocol)
+        item.check_hostname, item.verify_mode = True, Q.ssl.CERT_REQUIRED
+        return item
+
+    def transport(*args):
+        transports.append(True)
+        pytest.fail("unexpected transport acquisition")
+
+    def command(cmd, **kwargs):
+        if cmd[2] == "ls":
+            return SimpleNamespace(stdout=b"item-canary" if scenario == "recurring" else b"")
+        if cmd[1:3] == ["container", "inspect"]:
+            return SimpleNamespace(stdout=b'[{"Config":{"Labels":{}}}]')
+        return run(cmd, **kwargs)
+
+    def execute():
+        try:
+            if scenario != "handoff":
+                check.ready(phase)
+            check.browser(phase)
+        except Exception as exc:
+            caught.append(exc)
+            raise
+
+    check.owns_output = True
+    check.created = scenario == "recurring"
+    check.prepare = lambda: None
+    check.execute = execute
+    monkeypatch.setattr(check, "edge_binding", bind)
+    monkeypatch.setattr(Q.time, "monotonic", clock)
+    monkeypatch.setattr(Q.time, "sleep", waits.append)
+    monkeypatch.setattr(Q.ssl, "SSLContext", verified_context)
+    monkeypatch.setattr(Q, "edge_probe", h.real_probe)
+    monkeypatch.setattr(Q, "_EdgeTransport", transport)
+    monkeypatch.setattr(Q, "run", command)
+    monkeypatch.setattr(Q, "Check", lambda _args: check)
+    monkeypatch.setattr(Q.argparse.ArgumentParser, "parse_args", lambda _self: check.args)
+    assert Q.main() == 1
+    assert faults == [ordinal] and not waits and not h.browser_calls and not transports
+    assert sum(cmd[:3] == ("exec", "-T", "caddy") for cmd in h.commands) == int(ordinal >= 3)
+    raw = (check.out / "summary.json").read_text()
+    assert all(v not in raw for v in ("canary", h.ip, h.network, check.token, check.project))
+    result = json.loads(raw)
+    assert result["result"] == "FAIL" and check._terminal_readiness_error is None
+    if scenario == "handoff":
+        last, = result["browser_edge_handoffs"]
+        assert result["edge_readiness"][0]["stable_observations"] == 2
+    else:
+        last, = result["edge_readiness"]
+        assert last["attempts"] == 1 and last["stable_observations"] == 0
+        if scenario == "clock_loss":
+            assert last["elapsed_ms"] == 0 and last["elapsed_unavailable"] is True
+            assert isinstance(failure.__cause__, RuntimeError)
+        else:
+            assert "elapsed_unavailable" not in last
+            assert last["elapsed_ms"] == (90000 if scenario == "expiry" else 250)
+    assert not last["edge_web_ready"] and not last["edge_api_ready"]
+    if scenario == "expiry":
+        assert last["last_failure"] == result["failure_code"] == "edge_deadline_exceeded"
+    else:
+        assert len(caught) == 1 and caught[0] is failure
+        assert result["failure_class"] == last["failure_kind"] == last["last_failure"] == "unexpected_exception"
+        assert last["failure_detail"] == "deadline" and "failure_code" not in result
+    if scenario == "recurring":
+        assert result["cleanup"] == "FAILED_REFUSED" and result["cleanup_kind"] == "refused"
+        assert result["cleanup_detail"] == "container_owner"
+
+
+def test_transient_ca_command_failure_still_recovers(edge_harness, monkeypatch):
+    h = edge_harness
+    compose = h.check.compose
+    budgets = []
+
+    def command(*cmd, **kwargs):
+        if cmd[:3] == ("exec", "-T", "caddy"):
+            budgets.append(kwargs["timeout"])
+            if len(budgets) == 1:
+                raise OSError("private-ca-canary")
+        return compose(*cmd, **kwargs)
+
+    monkeypatch.setattr(h.check, "compose", command)
+    h.check.ready()
+    last, = h.check.summary["edge_readiness"]
+    assert last["attempts"] == 3 and last["stable_observations"] == 2
+    assert last["last_failure"] == "none" and "failure_kind" not in last
+    assert budgets == [2, 2, 2] and h.clock == 2 and not h.browser_calls
+
+
+@pytest.mark.parametrize("phase", ["before", "after"])
+@pytest.mark.parametrize("site", [
+    "start", "curl", "loopback", "network", "response", "stability", "elapsed",
+    "handoff", "launch", "after_browser",
+])
+@pytest.mark.parametrize("code", [
+    "edge_route_mismatch", "edge_tls_unavailable", "edge_http_unavailable", "csp_command_failed",
+])
+def test_clock_refusal_is_terminal(edge_harness, monkeypatch, phase, site, code):
+    """Arm at fixture events, independent of how the qualifier reads the clock."""
+    h = edge_harness
+    check = h.check
+    run, edge_round, handoff = Q.run, check.edge_round, check.browser_edge
+    fault = ValueError(code)
+    countdown = 0
+    fired = False
+
+    def arm(event, offset=1):
+        nonlocal countdown
+        if not fired and site == event:
+            countdown = offset
+
+    def clock():
+        nonlocal fired, countdown
+        if countdown:
+            countdown -= 1
+            if not countdown:
+                fired = True
+                raise fault
+        return h.clock
+
+    def command(cmd, **kwargs):
+        result = run(cmd, **kwargs)
+        if cmd == ["docker", "inspect", "owned-api"]:
+            arm("loopback")
+        if cmd[:3] == ["docker", "network", "inspect"]:
+            arm("network")
+            if check._phase_ready:
+                arm("handoff")
+        return result
+
+    def observe(*args, **kwargs):
+        result = edge_round(*args, **kwargs)
+        if len(h.probes) == 4:
+            arm("stability")
+            arm("elapsed", 2)  # Final stability check, then elapsed measurement.
+        return result
+
+    def launch(which):
+        address = handoff(which)
+        arm("launch")
+        return address
+
+    h.on_probe = lambda: arm("response")
+    h.on_browser = lambda: arm("after_browser")
+    monkeypatch.setattr(Q, "run", command)
+    monkeypatch.setattr(Q.time, "monotonic", clock)
+    monkeypatch.setattr(check, "edge_round", observe)
+    monkeypatch.setattr(check, "browser_edge", launch)
+    arm("start")
+    arm("curl", 3)  # Start, poll admission, first curl budget.
+    with pytest.raises(ValueError) as caught:
+        check.ready(phase)
+        check.browser(phase)
+    assert fired and caught.value is fault and check._terminal_readiness_error is fault
+    assert h.browser_calls == int(site == "after_browser")
+    assert h.clock == int(site in ("stability", "elapsed", "handoff", "launch", "after_browser"))
+    last, = check.summary["edge_readiness"]
+    if site == "after_browser":
+        assert check.summary[phase + "_edge_stable_after_browser"] is False
+        assert check._browser_attempted == {phase}
+        return
+    if site in ("handoff", "launch"):
+        assert last["stable_observations"] == 2
+        last, = check.summary["browser_edge_handoffs"]
+    else:
+        assert check._ready_edge is None and not check._phase_ready
+        assert last["stable_observations"] == 0
+        assert last.get("elapsed_unavailable", False) == (site == "start")
+    assert last["failure_kind"] == last["last_failure"] == "unexpected_exception"
+    assert not check._browser_attempted
+
+
+@pytest.mark.parametrize("phase", ["before", "after"])
+@pytest.mark.parametrize("offset", [1, 2], ids=["pre-origin", "probe-cap"])
+@pytest.mark.parametrize("loss", [False, True])
+def test_late_probe_clock_preserves_first_fault(edge_harness, monkeypatch, phase, offset, loss):
+    h = edge_harness
+    check = h.check
+    context = check.edge_context
+    first = ValueError("edge_route_mismatch")
+    second = RuntimeError("measurement-canary")
+    pending = 0
+    fired = False
+
+    def clock():
+        nonlocal pending, fired
+        if fired and loss:
+            raise second
+        if pending:
+            pending -= 1
+            if not pending:
+                fired = True
+                raise first
+        return h.clock
+
+    def load(**kwargs):
+        nonlocal pending
+        ctx, identity = context(**kwargs)
+        if h.probes:
+            ctx.check_hostname, ctx.verify_mode = True, Q.ssl.CERT_REQUIRED
+            monkeypatch.setattr(Q, "edge_probe", h.real_probe)
+            pending = offset
+        return ctx, identity
+
+    h.on_probe = lambda: setattr(h, "clock", .5)
+    monkeypatch.setattr(check, "edge_context", load)
+    monkeypatch.setattr(Q.time, "monotonic", clock)
+    monkeypatch.setattr(Q, "_EdgeTransport", lambda *_: pytest.fail("unexpected transport acquisition"))
+    with pytest.raises(ValueError) as caught:
+        check.ready(phase)
+    assert fired and caught.value is first and first.__cause__ is (second if loss else None)
+    last, = check.summary["edge_readiness"]
+    assert last["failure_detail"] == "deadline" and last["last_failure"] == "unexpected_exception"
+    assert last["attempts"] == 2 and last["stable_observations"] == 0
+    assert last["elapsed_ms"] == (500 if loss else 1500)
+    assert last.get("elapsed_unavailable", False) is loss
+    assert h.clock == 1.5 and len(h.probes) == 2 and not h.browser_calls and not check._phase_ready
+
+
+def test_elapsed_failure_cannot_replace_unexpected_inspection_error(edge_harness, monkeypatch):
+    h = edge_harness
+    original = RuntimeError("inspection-canary")
+    measurement = ValueError("edge_route_mismatch")
+
+    def clock():
+        raise measurement
+
+    def command(*args, **kwargs):
+        monkeypatch.setattr(Q.time, "monotonic", clock)
+        raise original
+
+    monkeypatch.setattr(Q, "run", command)
+    with pytest.raises(RuntimeError) as caught:
+        h.check.ready()
+    assert caught.value is original and original.__cause__ is measurement
+    last, = h.check.summary["edge_readiness"]
+    assert last["elapsed_unavailable"] is True and last["elapsed_ms"] == 0
+    assert last["last_failure"] == "unexpected_exception" and last["attempts"] == 1
+    assert not h.probes and not h.browser_calls
