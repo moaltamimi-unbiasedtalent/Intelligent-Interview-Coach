@@ -203,8 +203,9 @@ def _demand_forms(subject: str) -> tuple[str, ...]:
     return _context_forms(subject)
 
 
-def _query_forms(query: str, *, pay_only: bool) -> tuple[str, ...]:
-    demand = occupational_demand(query)
+def _query_forms(query: str, demand: _Demand | None, *, pay_only: bool) -> tuple[str, ...]:
+    if demand and demand.topic:
+        return (demand.topic,)
     if demand and demand.subject:
         return _demand_forms(demand.subject)
     return _context_forms(_capture(query), pay_only=pay_only)
@@ -276,6 +277,8 @@ class _Demand:
     # Current and time-bounded claims need evidence for that period.
     # An unparsed qualification must not silently broaden the request.
     restricted: bool = False
+    # Keep a general topic distinct from both a role and an empty market-wide request.
+    topic: str = ""
 
 
 _DEMAND = re.compile(
@@ -312,6 +315,45 @@ def _general_demand_topic(topic: str) -> bool:
         return _skill_topic(topic)
     parts = re.split(r" (?:and|or) ", skills[1], maxsplit=1, flags=re.I)
     return all(_skill_topic(part) for part in parts)
+
+
+_EVIDENCE_REQUEST = re.compile(
+    r"(?:what (?:does|do|can) (?:the )?(?:available )?"
+    r"(?:evidence|data|research|studies|reports|sources|statistics|findings) "
+    r"(?:say|show|suggest|indicate|reveal|tell (?:us|me)) (?:about|on|regarding)|"
+    r"(?:what evidence (?:is there|is available|do we have)|what is the evidence|"
+    r"is there (?:any )?evidence|show me (?:the )?evidence) (?:of|for|on|about)|"
+    r"what do we know about) (?:the )?(.+)", re.I,
+)
+
+
+def skill_topics(phrase: str, *, note: bool = False) -> frozenset[str]:
+    """Return all validated subjects of a complete skill phrase, or none."""
+    phrase = " ".join(phrase.casefold().split())
+    if not note and phrase in {"skill", "skills"}:
+        return frozenset({"skills"})
+    if not note and not phrase.endswith((" skill", " skills")):
+        return frozenset()
+    topics = set()
+    for part in re.split(r" (?:and|or|&) ", phrase, maxsplit=1):
+        subject = re.sub(r" skills?$", "", part)
+        subject = {"artificial intelligence": "ai", "ml": "machine learning"}.get(subject, subject)
+        if not subject or not _skill_topic(subject):
+            return frozenset()
+        topics.add(subject)
+    return frozenset(topics)
+
+
+def _evidence_skill_topic(request: str) -> str:
+    """Finish the demand predicate before considering a trailing place."""
+    match = re.fullmatch(
+        r"(?:(.+? skills?) (?:in )?demand|demand for (.+? skills?))(?: (?:in|across) (.+))?",
+        request, re.I,
+    )
+    if not match or (match[3] and not _market_codes(match[3])):
+        return ""
+    topic = match[1] or match[2]
+    return topic if skill_topics(topic) else ""
 
 
 def _temporal_lane(period: str) -> str:
@@ -356,8 +398,6 @@ def _temporal_demand(text: str, leading_period: str, unverified_front: bool) -> 
     between, unverified = _demand_qualification(gap) if gap else ("", False)
     period = _PERIOD.search(match[3]) or _DEMAND_TIME.search(modifiers)
     when = period[0] if period else between or leading_period
-    if not (when or unverified or unverified_front):
-        return None
     # Keep arbitrary lead-in text outside the demand predicate. In an
     # explicit question, an unknown premodifier cannot authorize a fact.
     place = re.sub(r"(?<!\S)(?:high|strong|low)(?!\S)", "", _DEMAND_TIME.sub("", modifiers), flags=re.I)
@@ -369,6 +409,13 @@ def _temporal_demand(text: str, leading_period: str, unverified_front: bool) -> 
                     r"(?=$| (?:in|across) )", "", target, flags=re.I)
     target = re.sub(r"^(?:an?|the) ", "", target, flags=re.I)
     topic = _demand_forms(target)[-1]
+    if skill_topics(topic):
+        # A period limits what a note can support. It never turns a skill
+        # into a job title or a request for a nationwide vacancy count.
+        return _Demand("", _temporal_lane(when) if when else RetrievalLane.FORECAST,
+                       restricted=bool(when or unverified or unverified_front), topic=topic)
+    if not (when or unverified or unverified_front):
+        return None
     general = re.fullmatch(rf"{_MARKET}|jobs|workers|skills", topic, re.I)
     if general or (topic and _general_demand_topic(topic)):
         return None
@@ -400,6 +447,20 @@ def _skill_complement(suffix: str) -> str | None:
 def occupational_demand(query: str) -> _Demand | None:
     """Resolve the original request independently of translation and title keywords."""
     text = " ".join((query or "").split()).rstrip(" ?!.")
+    evidence = _EVIDENCE_REQUEST.fullmatch(text)
+    if evidence and re.search(r"\bdemand\b", evidence[1], re.I):
+        request = evidence[1]
+        topic = _evidence_skill_topic(request)
+        if topic:
+            return _Demand("", RetrievalLane.FORECAST, topic=topic)
+        # A present or future claim cannot be answered with an undated topic note.
+        period = _DEMAND_TIME.search(request)
+        lane = route_question(request).lane
+        if period or lane in (RetrievalLane.CURRENT_VACANCY, RetrievalLane.SHORT_TERM_OUTLOOK):
+            timed = _temporal_demand(request, "", False)
+            if timed and timed.subject:
+                return timed
+            return _Demand(request, _temporal_lane(period[0]) if period else lane, restricted=True)
     # Keep the original query for country detection and source authorization.
     leading_period = ""
     unverified_front = False
@@ -427,14 +488,19 @@ def occupational_demand(query: str) -> _Demand | None:
         if re.search(r"(?:\b(?:and|or)|[,&/])$", subject, re.I):
             return None  # mixed request, e.g. "salary and skills"
         following = _skill_complement(suffix)
-        topic = _skill_topic(subject)
+        phrase = skills[0]
+        topic = skill_topics(phrase)
         if following is None or (following and not topic):
             # Neither a partial role nor two competing titles justify a broader search.
             return _Demand(text, lane, restricted=True)
         if following:
             subject, suffix = following, ""
         elif topic:
-            return _Demand("", RetrievalLane.FORECAST)
+            if suffix and not subject:
+                place = re.fullmatch(r" (?:in|across) (.+)", suffix, re.I)
+                if place and not _market_codes(place[1]):
+                    phrase = f"{place[1]} skills"
+            return _Demand("", lane, restricted=bool(when or unverified_front), topic=phrase)
     tail = _LABOUR_TAIL.fullmatch(suffix)
     complete = tail and (not tail[1] or _market_codes(tail[1]))
     return _Demand(subject, lane, bool(when) or unverified_front or not complete)
@@ -477,7 +543,7 @@ def extract_occupation_phrase(query: str) -> str:
     if _aggregate_labour_question(query):
         return ""
     pay_only = occupational_route(query).lane == RetrievalLane.COMPENSATION
-    return _query_forms(query, pay_only=pay_only)[-1]
+    return _query_forms(query, occupational_demand(query), pay_only=pay_only)[-1]
 
 
 def title_variants(phrase: str, *, for_role: bool = False) -> list[str]:
@@ -713,9 +779,10 @@ def _resolve_occupation(repo, query: str, *, country: str | None, limit: int = 5
         return ResolvedOccupation(phrase="")
     lane = occupational_route(query).lane
     pay_only = lane == RetrievalLane.COMPENSATION
-    forms = _query_forms(query, pay_only=pay_only)
+    demand = occupational_demand(query)
+    forms = _query_forms(query, demand, pay_only=pay_only)
     phrase = forms[-1]
-    if repo is None:
+    if repo is None or (demand and demand.topic):
         return ResolvedOccupation(phrase=phrase)
 
     priority = source_priority(country)

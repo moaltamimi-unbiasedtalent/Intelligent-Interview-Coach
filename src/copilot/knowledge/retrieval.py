@@ -18,15 +18,16 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from copy import deepcopy
 from dataclasses import dataclass, field
+from typing import TYPE_CHECKING
 
 from pydantic import PrivateAttr
 
-from src import knowledge_approval as ka
 from src.copilot import constants
 from src.copilot.knowledge import manifest as km
 from src.copilot.knowledge.resolver import (
     OccupationCandidate,
     ResolvedOccupation,
+    _market_codes,
     _resolve_occupation,
     _singular,
     extract_occupation_phrase,
@@ -34,6 +35,7 @@ from src.copilot.knowledge.resolver import (
     occupational_demand,
     resolve_occupation,
     same_occupation_title,
+    skill_topics,
     title_variants,
 )
 from src.copilot.knowledge.router import RetrievalLane, detect_country, source_priority
@@ -41,6 +43,11 @@ from src.copilot.knowledge.transitions import compare_occupations
 from src.copilot.models import KnowledgeEvidence
 from src.copilot.security.injection import SURFACE_CHUNK, scan_text
 from src.copilot.security.rag_guard import injection_risk_from_scan
+
+# Admin policy imports this package before defining the licence constants
+# needed by knowledge_approval. Import it at runtime only at the points of use.
+if TYPE_CHECKING:
+    from src import knowledge_approval as ka
 
 __all__ = ["StructuredRetrievalCoordinator", "StructuredOutcome", "build_default_coordinator"]
 
@@ -68,6 +75,7 @@ class _RoleEvidence(KnowledgeEvidence):
 
 def _labour_approved(coord, entry, register, market, feature):
     """The same registered witness is required for a choice and its eventual use."""
+    from src import knowledge_approval as ka
     from src.copilot.knowledge.evidence_integrity import ORIGIN_VERIFIED_REAL
 
     return (entry and coord._meta.get(entry.source_id) == entry
@@ -133,6 +141,122 @@ _active_labour: ContextVar[_LabourRequest | None] = ContextVar("active_labour", 
 _ROLE_KEYS = ("canonical_occupation_id", "occupation_title", "occupation_code", "source_occupation_id", "occupation")
 
 
+# Unqualified skill notes are cited as whole passages. Require a complete
+# assertion per clause, not independent matches for a subject and a statistic.
+_AI_FAMILY = frozenset({"ai", "machine learning"})
+_NUMBER_WORDS = frozenset(
+    "zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen "
+    "seventeen eighteen nineteen twenty thirty forty fifty sixty seventy eighty ninety hundred thousand "
+    "million billion and point".split()
+)
+_SKILL_TREND = (
+    r"(?:rose|grew|fell|dropped|(?:has |had )?(?:increased|decreased|declined|grown|risen|fallen)"
+    r"|(?:is|was|remains|remained) (?:increasing|growing|rising|falling|declining|high|strong|low|stable|steady)"
+    r"|(?:is|are) in (?:high |strong )?demand)"
+)
+_SKILL_STATEMENT = re.compile(
+    r"(?:(?:in|across) (?P<prefix>[\w -]{1,60}), )?"
+    r"(?:(?:the )?demand for (?:the )?(?P<subject>[\w &-]{1,100}?) skills?"
+    r"|(?P<topic>[\w &-]{1,100}?) skills? demand"
+    r"|(?P<direct>[\w &-]{1,100}?) skills?(?= (?:is|are) in ))"
+    r"(?: (?:in|across|for) (?P<context>[\w -]{1,80}?))? "
+    r"(?:(?P<absent>(?:was|is) not (?:measured|evaluated|studied))|"
+    rf"(?:(?P<trend>{_SKILL_TREND})|doubled|tripled)"
+    r"(?P<amount> (?:by|to) (?:\d[\d,]*(?:\.\d+)?%?|(?P<words>[a-z-]+(?: [a-z-]+){0,5}?))"
+    r"(?: (?:percent|per cent|percentage points?|jobs?|positions?|vacancies|openings))?)?"
+    r"(?P<period> (?:(?:in |over )?(?:the )?(?:last|this|previous) (?:survey|quarter|year|month)|in \d{4}))?"
+    r"(?: (?:in|across) (?P<place>[\w -]{1,60})| (?:globally|worldwide))?)", re.I,
+)
+
+
+def _note_subject(subject: str) -> frozenset[str]:
+    return skill_topics(re.sub(r"\bmachine-learning\b", "machine learning", subject, flags=re.I), note=True)
+
+
+def _statement_subject(subject: str) -> frozenset[str]:
+    return _note_subject(re.sub(r"\bcloud computing\b", "cloud", subject, flags=re.I))
+
+
+def _statement_market(statement, country, background_only):
+    """Check all explicit places, without turning a field of use into a country."""
+    for key in ("prefix", "context", "place"):
+        place = statement[key]
+        if not place or re.fullmatch(
+            r"(?:the )?(?:world|(?:global |broader )?(?:(?:labou?r|job|employment) )?markets?)", place, re.I,
+        ):
+            continue
+        codes = _market_codes(place)
+        if codes:
+            if country and not all(tag_matches_country(code, country) for code in codes):
+                return False
+        elif (background_only or key != "context" or detect_country(place)
+              or not re.fullmatch(r"(?:[a-z-]+ ){0,3}(?:systems|management|applications|services)(?: exclusively)?",
+                                  place, re.I)):
+            return False
+    return True
+
+
+def _note_reference(line: str, subjects: set[str]) -> bool:
+    """A trailing source locator can accompany a claim, never establish one."""
+    if not subjects:
+        return False
+    if re.fullmatch(r"(?:survey|report|study|source) (?:marker|id|number|ref) [0-9]+", line, re.I):
+        return True
+    label = re.fullmatch(r"([\w -]{1,100}) only, [0-9]+", line, re.I)
+    return bool(label and _statement_subject(label[1]) & subjects)
+
+
+def _note_topics(text: str, requested, background_only: bool, country=None) -> frozenset[str]:
+    """Count only affirmative support in the screened text. Never infer approval."""
+    subjects = set()
+    unmeasured = set()
+    text = re.sub(r"\bU\.S\.(?:A\.)?", "US", text)
+    for line in re.split(r"[;\n]|[.!](?=\s|$)", text):
+        if not line.strip():
+            continue
+        line = " ".join(line.split())
+        if not background_only and _note_reference(line, subjects):
+            continue
+        statement = _SKILL_STATEMENT.fullmatch(line)
+        if not statement or not _statement_market(statement, country, background_only):
+            return frozenset()
+        subject = statement["subject"] or statement["topic"] or statement["direct"]
+        topics = _statement_subject(subject)
+        if not topics:
+            return frozenset()
+        if statement["absent"]:
+            unmeasured.update(topics)
+            continue  # An explicit gap can accompany evidence for another topic.
+        # A statistic over alternatives cannot substantiate either separately.
+        # Resolve aliases first so "ML or machine learning" remains one topic.
+        if len(topics) > 1 and " or " in subject.casefold():
+            return frozenset()
+        if statement["words"] and not set(re.split("[ -]", statement["words"].casefold())) <= _NUMBER_WORDS:
+            return frozenset()
+        # A combined AI/ML note may describe the two components in separate
+        # statements. Still require the requested component in the final set.
+        if not _topic_matches(requested, topics) and not (requested & _AI_FAMILY and topics <= _AI_FAMILY):
+            return frozenset()
+        # A period without approved measurements admits only an unquantified
+        # trend. No free-form suffix, even if a number is spelled out.
+        if background_only and (statement["amount"] or statement["period"] or not statement["trend"]):
+            return frozenset()
+        subjects.update(topics)
+    # Citations include the whole passage. Reject conflicting claims about
+    # the same topic in either order, without affecting independent passages.
+    if not subjects.isdisjoint(unmeasured):
+        return frozenset()
+    return frozenset(subjects) if _topic_matches(requested, subjects) else frozenset()
+
+
+def _topic_matches(requested, supported):
+    if "skills" in requested:
+        return bool(supported)
+    if "technical" in requested:
+        requested = requested | {"ai", "machine learning", "cloud", "deep learning", "digital", "software"}
+    return bool(requested & supported)
+
+
 @dataclass(frozen=True)
 class _LabourScope:
     """Request-local evidence permissions, independent of available statistic rows."""
@@ -141,9 +265,11 @@ class _LabourScope:
     roles: tuple[OccupationCandidate, ...] = ()
     sources: dict[str, str] = field(default_factory=dict)  # approved outlook source -> publisher country
     overview: bool = False  # legacy compensation adapters can also supply general role overviews
+    background_only: bool = False  # no approved source for the requested period
 
     @staticmethod
     def _publisher(meta, source_id=None):
+        from src import knowledge_approval as ka
         from src.copilot.knowledge.evidence_integrity import ORIGIN_VERIFIED_REAL
 
         sid = ka.source_key(meta, source_id)
@@ -174,6 +300,8 @@ class _LabourScope:
 
     @classmethod
     def unbound_row(cls, item: KnowledgeEvidence, country) -> bool:
+        from src import knowledge_approval as ka
+
         # A legacy aggregate or compensation adapter cannot establish a role.
         meta = item.metadata
         if item.occupation_code is not None or item.occupation_title is not None or any(k in meta for k in _ROLE_KEYS):
@@ -210,6 +338,8 @@ class _LabourScope:
     @classmethod
     def adapter_rows(cls, evidence, country, register, market):
         """Bind non-native structured citations before ranking or numbering any rows."""
+        from src import knowledge_approval as ka
+
         if not evidence:
             return []
         catalogue = {entry.source_id: entry for entry in km.load_manifest()}
@@ -246,6 +376,29 @@ class _LabourScope:
             }))
         return kept
 
+    def permits_result(self, result, country, register, market, targeted):
+        """Apply metadata eligibility and body checks to the same screened hit."""
+        meta = result.metadata or {}
+        if not self.permits_candidate(meta, country, register, market, targeted):
+            return False
+        requested = skill_topics(self.phrase)
+        if not requested or self.roles or targeted:
+            return True
+        supported = _note_topics(result.text, requested, self.background_only, country or market)
+        described = _note_subject(meta["title"].rsplit(" ", 1)[0])
+        # A combined title can document a subset. Only explicit statements
+        # count, including when a second topic was expressly not measured.
+        if described == {"ai"} and "machine learning" in requested:
+            return "ai" in supported
+        return _topic_matches(requested, described & supported)
+
+    def missing_topics(self, evidence) -> set[str]:
+        requested = skill_topics(self.phrase)
+        if len(requested) < 2:
+            return set()
+        delivered = (_note_topics(item.text, requested, self.background_only) for item in evidence)
+        return set(requested).difference(*delivered)
+
     def permits_candidate(self, meta, country, register, market, targeted):
         if self.roles or targeted:
             return self.permits_passage(meta, country)
@@ -253,6 +406,15 @@ class _LabourScope:
 
     def permits_general_evidence(self, meta, country, register, market):
         """Apply the same market approval to aggregate passages as to adapter rows."""
+        from src import knowledge_approval as ka
+
+        # A supplied development label must never confer a use in enforced mode.
+        if skill_topics(self.phrase):
+            if register.enforced or any(k in meta for k in ("manifest_source_id", "source_id", "knowledge_source_id")):
+                return False
+            # Approval follows the selected market. For geographic relevance
+            # prefer the place explicitly asked about, else the selected market.
+            country = country or market
         if not self.permits_general(meta, country):
             return False
         title = meta["title"]
@@ -281,6 +443,21 @@ class _LabourScope:
         markets = labour_title_markets(title) if meta.get("document_type") != "occupation" else None
         if not self._compatible_markets(country, tags, markets or ()):
             return False
+        # Both pre-fusion and final delivery use the original resolved phrase.
+        # A market-wide grant or a generic note provides no skill subject.
+        requested = skill_topics(self.phrase)
+        if requested:
+            note = re.fullmatch(r"(.+?) (?:demand|trends?)", title, re.I)
+            if (not note or markets is not None or meta.get("document_type") != "labour_market"
+                    or meta.get("source_qualification") != "UNQUALIFIED"):
+                return False
+            described = _note_subject(note[1])
+            # An umbrella heading still needs explicit support in the passage.
+            if described == _AI_FAMILY:
+                return _topic_matches(requested, described)
+            if described == {"ai"} and "machine learning" in requested:
+                return True
+            return bool(described) and all(_topic_matches(requested, {term}) for term in described)
         if meta.get("document_type") != "occupation":
             # A missing type or role code does not turn a handbook title into
             # general guidance. Admit only recognizable market or topic notes.
@@ -290,6 +467,10 @@ class _LabourScope:
                 return bool(re.fullmatch(r"(?:gov(?:erned)?|general|market) notes?", title, re.I))
             from src.copilot.knowledge.evidence_integrity import looks_like_occupation_title
 
+            # A market-wide question has no skill subject. A development
+            # topic note must not displace or stand in for the requested total.
+            if not self.phrase and not self.overview:
+                return False
             topic = re.fullmatch(r"(\w+) (?:demand|trends?)", title, re.I)
             return (meta.get("document_type") == "labour_market"
                     and meta.get("source_qualification") == "UNQUALIFIED"
@@ -453,7 +634,13 @@ class StructuredRetrievalCoordinator:
                                 source_precedence=source_priority(country))
         demand = occupational_demand(query)
         try:
-            if demand and demand.restricted:
+            if demand and demand.topic:
+                # No occupation, statistical series or sample-store fallback
+                # is a skill-specific authority, including on temporal lanes.
+                out._labour_scope = _LabourScope(demand.topic, background_only=demand.restricted)
+                out.insufficient = True
+                out.notes.append("No verified skill-demand series available.")
+            elif demand and demand.restricted:
                 # The stores cannot attest a live or relative period. Nor can
                 # we discard an incomplete market suffix. Resolve ambiguity
                 # without offering an undated series or national vacancy rate.
@@ -473,6 +660,7 @@ class StructuredRetrievalCoordinator:
             elif lane == RetrievalLane.SENIORITY:
                 self._seniority(query, out)
             elif lane in (RetrievalLane.FORECAST, RetrievalLane.OPENINGS, RetrievalLane.SHORTAGE):
+                from src import knowledge_approval as ka
                 from src.copilot.knowledge.approval_filter import effective_market
 
                 request = _active_labour.get()

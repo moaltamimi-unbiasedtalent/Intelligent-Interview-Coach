@@ -717,6 +717,18 @@ class CareerIntelligenceService:
         # into trust-separated sections; build matching citations.
         prior_quarantine = trace.quarantined_chunks
         evidence, sections, citations, omitted = self._assemble_evidence(structured_evidence, results, role_values, trace)
+        if labour is not None and (labour.background_only or labour.phrase):
+            missing = labour.missing_topics(evidence)
+            if labour.background_only:
+                missing.add("requested period")
+            if missing:
+                trace.structured_incomplete = True
+                trace.missing_facets = sorted(set(trace.missing_facets) | missing)
+                note = "No verified skill-demand evidence for " + ", ".join(sorted(missing)) + "."
+                if labour.background_only:
+                    note += " Use notes as general background only, never for a time-specific claim."
+                bundle.coverage_notes.append(note)
+                trace.coverage_notes.append(note)
         if trace.quarantined_chunks > prior_quarantine:
             screening = "Some occupational evidence was withheld by content screening."
             if screening not in bundle.coverage_notes:
@@ -772,8 +784,8 @@ class CareerIntelligenceService:
         if labour is not None:
             # A neighbouring document cannot establish an occupation. A matching,
             # independently approved passage does not establish a structured row.
-            kept = [r for r in results if labour.permits_candidate(
-                r.metadata or {}, trace.detected_country, register, trace.source_approval_market, titled,
+            kept = [r for r in results if labour.permits_result(
+                r, trace.detected_country, register, trace.source_approval_market, titled,
             )]
             if kept and labour.roles:
                 trace.occupation_candidates = [c.title for c in labour.roles]
@@ -1039,8 +1051,8 @@ class CareerIntelligenceService:
             trace.resolved_occupation = labour.phrase
         phrase = trace.resolved_occupation
         targeted = bool(phrase) and not labour.overview and has_labour_target(query, phrase)
-        eligible = {id(item.chunk) for item in approved if not clarify_msg and labour.permits_candidate(
-            item.metadata or {}, trace.detected_country, register, market, targeted,
+        eligible = {id(item.chunk) for item in approved if not clarify_msg and labour.permits_result(
+            item, trace.detected_country, register, market, targeted,
         )}
         kept = [[item for item in batch if id(item.chunk) in eligible] for batch in copies]
         trace.narrative_withheld += len(approved) - sum(map(len, kept))
@@ -1285,8 +1297,15 @@ class CareerIntelligenceService:
         coord = self.knowledge_coordinator
         demand = occupational_demand(query)
         restricted = demand is not None and demand.restricted
-        labour_lane = route_decision.lane in _LABOUR_LANES or restricted
-        labour = _LabourScope(extract_occupation_phrase(query)) if labour_lane else None
+        topic = demand.topic if demand else ""
+        labour_lane = route_decision.lane in _LABOUR_LANES or restricted or bool(topic)
+        labour = None
+        if labour_lane:
+            labour = _LabourScope(topic or extract_occupation_phrase(query),
+                                  background_only=bool(topic and restricted))
+        if topic:
+            # Topic notes never establish verified occupational statistics.
+            trace.structured_incomplete = True
         if labour is not None and demand and demand.subject:
             # Keep the requested phrase even when translation produces no search hits.
             # Only the coordinator can supply matched candidates and approved sources.
@@ -1310,6 +1329,10 @@ class CareerIntelligenceService:
                     outcome = retrieve(route_decision, query, **kwargs)
                 scope = getattr(outcome, "_labour_scope", None)
                 evidence = outcome.evidence
+                if topic:
+                    # An adapter cannot replace a customer skill scope with
+                    # its own role, broader statistics or sample-store scope.
+                    return [], [], {}, None, labour
                 if restricted:
                     evidence = []
                     trace.resolved_occupation = labour.phrase
@@ -1330,9 +1353,12 @@ class CareerIntelligenceService:
                     evidence = request.final_rows(evidence)
                     if request.scope is not None:
                         labour = request.scope
-                    elif (isinstance(coord, StructuredRetrievalCoordinator) and coord._origins is None
+                    elif ((evidence or (demand is None and labour.phrase))
+                          and isinstance(coord, StructuredRetrievalCoordinator) and coord._origins is None
                           and coord._injected_manifest and not register.enforced and register.empty):
-                        labour = None  # native unledgered sample store
+                        # Keep general sample guidance, but an empty sample
+                        # cannot clear a demand subject or market-total scope.
+                        labour = None
             else:
                 outcome = retrieve(route_decision, query, **kwargs)
                 evidence = outcome.evidence

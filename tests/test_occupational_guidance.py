@@ -2436,7 +2436,9 @@ def test_skills_demand_keeps_topic_guidance_separate_from_roles(monkeypatch, mar
         calls.append(str(messages))
         return ModelReply(content="Fixture answer [1].")
 
-    service = _service()
+    # The original AI-only store cannot witness a successful cloud lookup.
+    cloud = "cloud" in query.casefold()
+    service = _service(retriever=_skill_retriever(["ai", "cloud"], [])) if cloud else _service()
     monkeypatch.setattr(service, "_synthesis_responder", reply)
     app = CareerApplicationService(CopilotConfig(), service=service)
     mo, chat, tool = _labour_paths(app, query, market)
@@ -2445,7 +2447,11 @@ def test_skills_demand_keeps_topic_guidance_separate_from_roles(monkeypatch, mar
         assert bool(result.evidence) == bool(result.citations) == eligible
         assert all(e.metadata.get("source_qualification") == "UNQUALIFIED" for e in result.evidence)
     assert bool(tool["sources"]) == tool["has_evidence"] == eligible
-    assert ("Demand for AI and machine learning skills" in repr(calls)) == eligible
+    marker = _SKILL_NOTES["cloud"][1] if cloud else "Demand for AI and machine learning skills"
+    assert (marker in repr(calls)) == eligible
+    if cloud:
+        assert [c.chunk_id for c in mo.citations] == [c.chunk_id for c in chat.citations] == ["cloud"]
+        assert "Demand for AI and machine learning skills" not in repr(calls)
 
 
 @pytest.mark.parametrize("protocol", ["country", "register"])
@@ -2560,7 +2566,9 @@ def test_skills_question_keeps_role_independent_of_rewrite(market, verbatim, que
             alternate_queries=[], metadata_filters={}, explanation="ok",
         )))
 
-    service = _service(translator=QueryTranslator(responder=translate) if verbatim else None, responder=reply)
+    cloud = role is None and "cloud" in query.casefold()
+    service = _service(translator=QueryTranslator(responder=translate) if verbatim else None, responder=reply,
+                       retriever=_skill_retriever(["ai", "cloud"], []) if cloud else None)
     mo, chat, tool = _labour_paths(CareerApplicationService(CopilotConfig(), service=service), query, market)
     eligible = role is None
     if role:
@@ -2570,7 +2578,11 @@ def test_skills_question_keeps_role_independent_of_rewrite(market, verbatim, que
         assert [e.metadata.get("source_qualification") for e in result.evidence] == (["UNQUALIFIED"] if eligible else [])
         assert [c.marker for c in result.citations] == (["[1]"] if eligible else [])
     assert bool(tool["sources"]) == tool["has_evidence"] == eligible
-    assert ("Demand for AI and machine learning skills" in repr(calls)) == eligible
+    if cloud:
+        assert [c.chunk_id for c in mo.citations] == [c.chunk_id for c in chat.citations] == ["cloud"]
+        assert _SKILL_NOTES["cloud"][1] in repr(calls)
+        assert [row["title"] for row in tool["sources"]] == ["Cloud demand"]
+    assert ("Demand for AI and machine learning skills" in repr(calls)) == (eligible and not cloud)
 
 
 @pytest.mark.parametrize("position", ["first", "last", "alone"])
@@ -3565,3 +3577,601 @@ def test_qualified_demand_keeps_occupational_complements(subject):
     assert demand and demand.restricted and demand.subject == subject
     for verbatim in (True, False):
         test_skills_question_keeps_role_independent_of_rewrite("US", verbatim, query, subject)
+
+
+_EVIDENCE_SKILLS = [
+    "What does the evidence say about AI skill demand?",
+    "What do the data show about machine learning skills demand?",
+    "What does research suggest about demand for AI skills?",
+    "What do studies tell us about AI and machine learning skills demand?",
+    "What evidence is there for demand for machine learning and AI skills?",
+    "Is there evidence of demand for AI skills and machine learning skills?",
+    "What does the research indicate about the demand for machine learning skills?",
+    "What do the sources say about AI skills in demand?",
+    "What does available evidence show about AI skill demand in the US?",
+    "What is the evidence on AI & machine learning skill demand?",
+    "Show me the evidence for demand for AI or machine learning skills.",
+]
+
+_QUALIFIED_SKILLS = [
+    "Software Developer skill demand", "Senior Cloud Engineer skills demand",
+    "AI and School Nurses skills demand", "demand for AI and Software Developer skills",
+    "AI skills demand for School Nurses", "demand for AI skills among Software Developers",
+    "AI skill demand in the sales department", "AI skills demand across the US office",
+    "AI skill demand in", "demand for machine learning skills across the",
+    "urgent AI skill demand", "AI and skills demand", "AI skills demand right now",
+    "AI skill demand next year", "current demand for AI skills",
+    "demand for AI skills right now", "demand for Software Developers next year",
+    "near-term demand for AI skills", "AI skills demand for Senior Cloud Engineers in",
+    "AI and machine learning skills demand for School Nurses",
+]
+
+
+@pytest.mark.parametrize("query,eligible", [
+    *((q, True) for q in _EVIDENCE_SKILLS),
+    *((f"What does the evidence say about {q}?", False) for q in _QUALIFIED_SKILLS),
+])
+def test_evidence_skill_demand_delivery(monkeypatch, query, eligible):
+    from src.copilot.knowledge.resolver import has_labour_target
+    from tests.test_retrieval_only_boundary import _service
+
+    phrase = resolve_occupation(None, query).phrase
+    assert phrase and has_labour_target(query, phrase) is not eligible
+    if eligible:
+        # Keep a nonempty topic, never an empty aggregate-statistics request.
+        assert "skill" in phrase.lower() and "evidence" not in phrase.lower()
+
+    prompts, ranked = [], []
+
+    def reply(messages):
+        prompts.append(str(messages))
+        return ModelReply(content="Fixture answer [1].")
+
+    # The same rewrite supplies a real candidate even for a rejected question.
+    service = _service(responder=reply)
+    original = service._fuse
+
+    def observe(batches, trace):
+        ranked.append([item.chunk.chunk_id for batch in batches for item in batch])
+        return original(batches, trace)
+
+    monkeypatch.setattr(service, "_fuse", observe)
+    mo, chat, tool = _labour_paths(CareerApplicationService(CopilotConfig(), service=service), query, "US")
+    assert ranked == ([["ai"]] if eligible else [[]]) * 3
+    assert mo.trace.occupation_grounding == ("general" if eligible else "unsupported")
+    for result in (mo, chat):
+        assert [e.evidence_id for e in result.evidence] == (["ai"] if eligible else [])
+        assert [(c.marker, c.chunk_id) for c in result.citations] == ([("[1]", "ai")] if eligible else [])
+        assert all(e.metadata["source_qualification"] == "UNQUALIFIED" for e in result.evidence)
+    assert tool["has_evidence"] is eligible
+    assert [row["title"] for row in tool["sources"]] == (["AI demand"] if eligible else [])
+    assert ("Demand for AI and machine learning skills" in repr(prompts)) is eligible
+
+
+def test_evidence_skill_demand_does_not_authorize_anonymous_notes(monkeypatch):
+    from tests.test_retrieval_only_boundary import _service
+    from tests.test_source_approval_02d import resolved
+
+    register = resolved()
+    assert register.enforced
+    monkeypatch.setattr(ka, "current", lambda: register)
+    app = CareerApplicationService(CopilotConfig(), service=_service())
+    mo, chat, tool = _labour_paths(app, _EVIDENCE_SKILLS[0], "US")
+    assert not (mo.trace.fused_results or mo.evidence or chat.evidence or tool["sources"])
+
+
+@pytest.mark.parametrize("query", [
+    "What does the evidence say about AI skill demand?",
+    "What does research show about demand for AI skills in the US?",
+    "What does the evidence say about School Nurse skill demand?",
+])
+def test_evidence_skill_demand_never_selects_neighbour_role(empty_coordinator, monkeypatch, query):
+    paths = _nurse_passage(empty_coordinator.role_repo, monkeypatch, "", None, query=query)
+    _check_passage(paths, False)
+    assert not paths[0].trace.fused_results
+
+
+# Give every translation exactly the same raw hits, including the distractors.
+# A filter or a lucky ranking must not be able to make a negative case pass.
+_SKILL_NOTES = {
+    "ai": ("AI demand", "Demand for AI and machine learning skills is increasing."),
+    "cloud": ("Cloud demand", "Cloud computing skills demand rose in the last survey."),
+    "ml": ("Machine learning trends", "Demand for machine learning skills is increasing."),
+    "national": ("US job openings", "US job openings across all occupations total 31672."),
+    "role": ("School Nurse", "Job openings for School Nurses total 31289."),
+}
+
+
+def _skill_retriever(keys, arrivals, tags=None):
+    from src.copilot.models import DocumentChunk, RetrievalResult
+
+    class Retriever:
+        def retrieve(self, query, top_k, filters=None):
+            rows = []
+            for key in keys:
+                title, body = _SKILL_NOTES[key]
+                meta = dict(title=title, document_type="labour_market")
+                if key in ("national", "role"):
+                    meta.update(manifest_source_id="bls_projections", country="US", document_type="job_outlook")
+                if key == "role":
+                    meta.update(document_type="occupation", canonical_occupation_id="onet:sn")
+                meta.update((tags or {}).get(key, {}))
+                chunk = DocumentChunk(chunk_id=key, doc_id=key, text=body, metadata=meta)
+                rows.append(RetrievalResult(chunk=chunk, score=1.0))
+            arrivals.append([r.chunk.chunk_id for r in rows])
+            return rows
+
+    return Retriever()
+
+
+@pytest.mark.parametrize("rewrite", [False, True])
+@pytest.mark.parametrize("subject,keys,expected", [
+    ("AI skill demand", ["cloud"], []),
+    ("AI skills demand", ["cloud", "ai"], ["ai"]),
+    ("demand for artificial intelligence skills", ["cloud", "ai"], ["ai"]),
+    ("cloud skills demand", ["ai", "cloud"], ["cloud"]),
+    ("machine learning skills demand", ["cloud", "ml"], ["ml"]),
+    ("ML skills demand", ["cloud", "ml"], ["ml"]),
+    ("AI skills demand", ["ai", "national", "role", "cloud"], ["ai"]),
+    ("cloud and AI skills demand", ["cloud", "ai"], ["cloud", "ai"]),
+    ("AI skill demand", [], []),
+    *[(subject, ["ai"], ["ai"]) for subject in (
+        "AI skills in demand in the US", "AI skills in demand across the United States",
+        "AI skills in demand in Germany", "AI and machine learning skills in demand in the US",
+        "machine learning skills in demand in the US",
+    )],
+    *[(subject, ["ai"], []) for subject in (
+        "AI skills in demand in the US office", "AI skills in demand in the",
+        "AI skills in demand next year", "AI skills in demand for School Nurses",
+    )],
+])
+def test_skill_note_eligibility(monkeypatch, rewrite, subject, keys, expected):
+    _check_skill_evidence(monkeypatch, f"What do the sources say about {subject}?", rewrite, keys, expected)
+
+
+@pytest.mark.parametrize("rewrite", [False, True])
+@pytest.mark.parametrize("query,grant,expected", [
+    *((query, "labour_outlook", []) for query in (
+        "What does the evidence say about AI skill demand?",
+        "What does research show about demand for AI skills in the US?",
+        "What do studies say about machine learning skills demand?",
+        "What does research show about AI and machine learning skills demand?",
+    )),
+    *(("How many job openings in the US are projected?", grant, ["national"] if grant == "labour_outlook" else [])
+      for grant in ("labour_outlook", "missing", "disabled", "role_definition", "other_market")),
+])
+def test_skill_note_aggregate_authority(monkeypatch, rewrite, query, grant, expected):
+    from tests.test_source_approval_02d import record, resolved
+
+    feature = "role_definition" if grant == "role_definition" else "labour_outlook"
+    entry = record("bls_projections", "DE" if grant == "other_market" else "US",
+                   features=[feature], enabled=grant != "disabled")
+    register = resolved() if grant == "missing" else resolved(entry)
+    assert register.enforced
+    assert register.is_enabled("bls_projections", "US") == (grant in ("labour_outlook", "role_definition"))
+    monkeypatch.setattr(ka, "current", lambda: register)
+    _check_skill_evidence(monkeypatch, query, rewrite, ["national", "role"], expected)
+
+
+@pytest.mark.parametrize("rewrite", [False, True])
+@pytest.mark.parametrize("keys,expected", [(["cloud"], []), (["national", "cloud", "ai"], ["national"])])
+def test_skill_note_cannot_support_market_total(monkeypatch, rewrite, keys, expected):
+    _check_skill_evidence(monkeypatch, "How many job openings in the US are projected?", rewrite, keys, expected)
+
+
+def test_skill_note_injected_store_preserves_topic(monkeypatch):
+    coordinator = StructuredRetrievalCoordinator(manifest_entries=[], labour_repo=object())
+    _check_skill_evidence(monkeypatch, _EVIDENCE_SKILLS[0], True, ["national", "cloud", "ai"], ["ai"],
+                          coordinator=coordinator)
+
+
+def _check_skill_evidence(monkeypatch, query, rewrite, keys, expected, *, coordinator=None, tags=None):
+    from tests.test_retrieval_only_boundary import _service
+
+    arrivals, fusion, ranking, prompts = [], [], [], []
+
+    def translate(messages):
+        return ModelReply(content=json.dumps(dict(
+            intent="skill_research", retrieval_required=True,
+            rewritten_query="US job openings forecast" if rewrite else query,
+            alternate_queries=[], metadata_filters={}, explanation="fixture",
+        )))
+
+    def reply(messages):
+        prompts.append(str(messages))
+        return ModelReply(content="Fixture answer [1] [2].")
+
+    svc = _service(retriever=_skill_retriever(keys, arrivals, tags), translator=QueryTranslator(responder=translate),
+                   responder=reply, coordinator=coordinator)
+    combine, rerank = svc._fuse, svc._maybe_rerank
+
+    def observe(batches, trace):
+        fusion.append([r.chunk.chunk_id for batch in batches for r in batch])
+        return combine(batches, trace)
+
+    def rank(question, hits, trace):
+        ranking.append([r.chunk.chunk_id for r in hits])
+        return rerank(question, hits, trace)
+
+    monkeypatch.setattr(svc, "_fuse", observe)
+    monkeypatch.setattr(svc, "_maybe_rerank", rank)
+    mo, chat, tool = _labour_paths(CareerApplicationService(CopilotConfig(), service=svc), query, "US")
+    assert arrivals == [keys] * 3
+    assert fusion == ranking == [expected] * 3
+    for result in (mo, chat):
+        assert [e.evidence_id for e in result.evidence] == expected
+        assert [c.chunk_id for c in result.citations] == expected
+    assert [r["title"] for r in tool["sources"]] == [_SKILL_NOTES[k][0] for k in expected]
+    assert tool["has_evidence"] == bool(expected)
+    for k in keys:
+        assert (_SKILL_NOTES[k][1] in repr(prompts)) == (k in expected)
+    return mo, chat, tool, prompts
+
+
+@pytest.mark.parametrize("rewrite", [False, True])
+@pytest.mark.parametrize("question,expected", [
+    ("Which AI skills are in demand?", ["ai"]),
+    ("Which AI skills are in demand in the US?", ["ai"]),
+    ("What cloud skills are in demand?", ["cloud"]),
+    ("Which cloud skills are in demand across the United States?", ["cloud"]),
+    ("What machine learning skills are in demand?", ["ai"]),
+    ("What is the demand for ML skills?", ["ai"]),
+    ("What skills are in demand in cloud?", ["cloud"]),
+    ("What skills are in demand?", ["ai", "cloud"]),
+    ("Which technical skills are in demand?", ["ai", "cloud"]),
+    ("Which AI and cloud skills are in demand?", ["ai", "cloud"]),
+    ("What skills are in demand for School Nurses?", []),
+    ("Which cloud skills are in demand among School Nurses?", []),
+    ("How many job openings in the US are projected?", ["national"]),
+])
+def test_request_skill_scope_before_ranking(monkeypatch, rewrite, question, expected):
+    _check_skill_evidence(monkeypatch, question, rewrite, ["ai", "cloud", "national", "role"], expected,
+                          coordinator=StructuredRetrievalCoordinator(manifest_entries=[], labour_repo=object()))
+
+
+@pytest.mark.parametrize("rewrite", [False, True])
+@pytest.mark.parametrize("grant", ["labour_outlook", "role_definition", "missing", "disabled", "wrong_market"])
+@pytest.mark.parametrize("question", [
+    "What cloud skills are in demand?",
+    "Which AI skills are in demand in the US?",
+    "Are AI skills in demand right now in the US?",
+    "Will AI skills be in demand in the US next year?",
+    "Is there high demand right now for cloud skills?",
+    "Will demand for machine learning skills grow next year?",
+])
+def test_request_skill_grant_cannot_substitute_statistics(monkeypatch, rewrite, grant, question):
+    from tests.test_source_approval_02d import record, resolved
+
+    feature = "role_definition" if grant == "role_definition" else "labour_outlook"
+    approval = record("bls_projections", "DE" if grant == "wrong_market" else "US",
+                      features=[feature], enabled=grant != "disabled")
+    register = resolved() if grant == "missing" else resolved(approval)
+    assert register.enforced
+    assert register.is_enabled("bls_projections", "US") == (grant in ("role_definition", "labour_outlook"))
+    monkeypatch.setattr(ka, "current", lambda: register)
+    _check_skill_evidence(monkeypatch, question, rewrite, ["national", "role", "ai"], [])
+
+
+@pytest.mark.parametrize("rewrite", [False, True])
+@pytest.mark.parametrize("title,body", [
+    ("AI demand", "Demand for cloud computing skills increased by 86102 jobs."),
+    ("AI demand", "School Nurse job openings increased by 86106."),
+    ("AI demand", "Total US openings across occupations are 86105."),
+    ("AI demand", "AI research. Demand for pottery skills increased by 86107."),
+    ("AI trends", "AI demand\nCloud computing skills demand rose in the last survey."),
+    ("Cloud demand", "Demand for AI skills increased."),
+])
+def test_request_skill_body_and_title_must_agree(monkeypatch, rewrite, title, body):
+    monkeypatch.setitem(_SKILL_NOTES, "mismatch", (title, body))
+    _check_skill_evidence(monkeypatch, _EVIDENCE_SKILLS[0], rewrite, ["mismatch", "ai"], ["ai"])
+
+
+@pytest.mark.parametrize("rewrite", [False, True])
+@pytest.mark.parametrize("question", [
+    "What do studies say about machine learning skills demand?",
+    "What is the evidence for ML skill demand?",
+    "What machine learning skills are in demand?",
+])
+def test_request_skill_subfield_requires_content(monkeypatch, rewrite, question):
+    monkeypatch.setitem(_SKILL_NOTES, "parent", ("AI demand", "Demand for AI skills in rule-based systems rose."))
+    _check_skill_evidence(monkeypatch, question, rewrite, ["parent", "ml", "ai"], ["ml", "ai"])
+
+
+@pytest.mark.parametrize("question", ["What cloud skills are in demand?",
+                                      "Are cloud skills in demand in the US right now?"])
+@pytest.mark.parametrize("tag", ["country", "geography"])
+def test_request_skill_market_conflict(monkeypatch, question, tag):
+    _check_skill_evidence(monkeypatch, question, True, ["cloud", "national"], [],
+                          tags={"cloud": {tag: "DE"}, "national": {tag: "DE"}})
+
+
+@pytest.mark.parametrize("question", [
+    "Are AI skills in demand right now?",
+    "Which AI skills are in demand across the United States right now?",
+    "Will AI skills be in demand next year?",
+    "What is demand like right now for AI skills?",
+])
+def test_request_skill_time_context_is_not_a_statistic(monkeypatch, question):
+    monkeypatch.setitem(_SKILL_NOTES, "estimate", ("AI demand", "Demand for AI skills increased by 86108 jobs."))
+    mo, _, tool, prompts = _check_skill_evidence(
+        monkeypatch, question, True, ["estimate", "national", "role", "ai"], ["ai"])
+    assert mo.general_evidence and mo.insufficient_evidence and tool["insufficient_evidence"]
+    assert "requested period" in tool["missing"] and "requested period" in mo.trace.missing_facets
+    assert "general background only" in repr(prompts)
+
+
+def test_request_skill_reports_partial_subjects(monkeypatch):
+    question = "Which AI and cloud skills are in demand?"
+    mo, _, tool, prompts = _check_skill_evidence(monkeypatch, question, False, ["ai"], ["ai"])
+    assert mo.insufficient_evidence and tool["insufficient_evidence"]
+    assert "cloud" in tool["missing"] and "cloud" in mo.trace.missing_facets
+    assert "No verified skill-demand evidence for cloud." in repr(prompts)
+
+
+def test_request_skill_rechecks_screened_passage_at_delivery(monkeypatch):
+    from tests.test_retrieval_only_boundary import _service
+
+    arrivals, prompts, ranked = [], [], []
+
+    def reply(messages):
+        prompts.append(str(messages))
+        return ModelReply(content="No evidence.")
+
+    service = _service(retriever=_skill_retriever(["ai"], arrivals), responder=reply)
+    original = service._maybe_rerank
+
+    def change_after_eligibility(question, hits, trace):
+        rows = original(question, hits, trace)
+        ranked.append([r.chunk.chunk_id for r in rows])
+        for row in rows:
+            row.chunk.text = "Demand for cloud computing skills increased by 86102 jobs."
+        return rows
+
+    monkeypatch.setattr(service, "_maybe_rerank", change_after_eligibility)
+    mo, chat, tool = _labour_paths(CareerApplicationService(CopilotConfig(), service=service), _EVIDENCE_SKILLS[0], "US")
+    assert arrivals == ranked == [["ai"]] * 3
+    assert not (mo.evidence or mo.citations or chat.evidence or chat.citations or tool["sources"])
+    assert "86102" not in repr(prompts)
+
+
+@pytest.mark.parametrize("rewrite", [False, True])
+@pytest.mark.parametrize("question", [
+    "What do studies say about machine learning skills demand?",
+    "What is the evidence for ML skill demand?",
+    "Which machine learning skills are in demand?",
+])
+@pytest.mark.parametrize("title", ["AI and ML demand", "AI and machine learning demand",
+                                   "Artificial intelligence and machine-learning trends"])
+@pytest.mark.parametrize("both", [
+    "Demand for artificial intelligence and ML skills increased by 86104 jobs.",
+    "Demand for AI skills increased. Demand for machine-learning skills is growing.",
+])
+def test_statement_skill_combined_title_needs_ml_support(monkeypatch, rewrite, question, title, both):
+    for key, body in (
+        ("both", both),
+        ("specific", "Machine learning skills are in high demand."),
+        ("parent", "Demand for AI skills increased by 86101 jobs."),
+        ("absent", "Demand for ML skills was not evaluated. Demand for AI skills rose."),
+    ):
+        monkeypatch.setitem(_SKILL_NOTES, key, (title, body))
+    _check_skill_evidence(monkeypatch, question, rewrite, ["parent", "both", "absent", "specific"],
+                          ["both", "specific"])
+
+
+@pytest.mark.parametrize("body", [
+    "Demand for AI skills\nDemand for cloud computing skills rose by 86102 jobs.",
+    "AI skills demand\nTotal US openings across occupations were 86105.",
+    "References: Demand for AI skills. Total openings were 86105.",
+    "Bibliography\nDemand for AI skills rose.",
+    "Are AI skills in demand? Demand for cloud skills increased by 86102 jobs.",
+    "Demand for AI skills increased?",
+    "Demand for AI skills was not studied. Demand for pottery skills rose by 86107 jobs.",
+    "Demand for AI skills was not measured.",
+    "Demand for AI skills was not evaluated.",
+    "The survey mentioned demand for AI skills.",
+    "Demand for AI skills rose. Total US openings across occupations were 86105.",
+    "Demand for pottery skills rose by 86107 jobs. Demand for AI skills increased.",
+])
+def test_statement_skill_requires_a_supported_claim(monkeypatch, body):
+    monkeypatch.setitem(_SKILL_NOTES, "mismatch", ("AI demand", body))
+    _check_skill_evidence(monkeypatch, "Which AI skills are in demand?", True, ["mismatch", "ai"], ["ai"])
+
+
+@pytest.mark.parametrize("ending", ["was not measured", "was not evaluated", "was not studied", "rose by 12%"])
+@pytest.mark.parametrize("title", ["AI demand", "AI and cloud trends"])
+def test_statement_skill_partial_support(monkeypatch, ending, title):
+    question = "Which AI and cloud skills are in demand?"
+    body = f"Demand for AI skills increased by 86101 jobs. Demand for cloud skills {ending}."
+    monkeypatch.setitem(_SKILL_NOTES, "partial", (title, body))
+    mo, _, tool, prompts = _check_skill_evidence(monkeypatch, question, False, ["partial"], ["partial"])
+    missing = ending.startswith("was not")
+    assert ("cloud" in mo.trace.missing_facets) == missing
+    assert ("cloud" in tool["missing"]) == missing
+    assert ("No verified skill-demand evidence for cloud." in repr(prompts)) == missing
+
+
+@pytest.mark.parametrize("question", ["Are AI skills in demand right now?", "Will AI skills be in demand next year?"])
+@pytest.mark.parametrize("trend", [
+    "rose by 12 percent last year", "rose by twelve percent last year", "rose by twelve per cent",
+    "rose by 12.5%", "fell by five thousand jobs", "doubled", "increased in the last survey",
+    "grew this year", "increased in 2025", "is growing by a third",
+])
+def test_statement_skill_period_allows_only_qualitative_context(monkeypatch, question, trend):
+    monkeypatch.setitem(_SKILL_NOTES, "period", ("AI demand", f"Demand for AI skills {trend}."))
+    mo, _, tool, prompts = _check_skill_evidence(monkeypatch, question, True, ["period", "ai"], ["ai"])
+    assert "requested period" in mo.trace.missing_facets and "requested period" in tool["missing"]
+    assert mo.insufficient_evidence and tool["insufficient_evidence"]
+    assert "general background only" in repr(prompts)
+
+
+@pytest.mark.parametrize("market,other", [("US", "Germany"), ("Germany", "US")])
+@pytest.mark.parametrize("pattern", [
+    "Demand for AI skills in {} increased by 86101 jobs.",
+    "In {}, demand for AI skills rose by twelve percent last year.",
+    "AI skills are in demand across {}.",
+    "Demand for AI skills grew by 12.5% in {}.",
+])
+def test_statement_skill_market_applies_to_the_claim(monkeypatch, market, other, pattern):
+    question = f"Which AI skills are in demand in {market}?"
+    for key, place in (("matching", market), ("foreign", other)):
+        monkeypatch.setitem(_SKILL_NOTES, key, ("AI demand", pattern.format(place)))
+    _check_skill_evidence(monkeypatch, question, True, ["foreign", "matching", "ai"], ["matching", "ai"])
+
+
+@pytest.mark.parametrize("question,body", [
+    ("Which AI skills are in demand?", "Demand for AI skills\nDemand for cloud skills rose by 86102 jobs."),
+    ("What is the evidence for ML skill demand?", "Demand for ML skills was not measured. AI skills demand rose."),
+    ("Are AI skills in demand right now?", "Demand for AI skills rose by twelve percent last year."),
+    ("Will AI skills be in demand next year?", "Demand for AI skills doubled this year."),
+    ("Which AI skills are in demand in the US?", "Demand for AI skills in Germany rose by 86101 jobs."),
+    ("Which AI skills are in demand in Germany?", "Demand for AI skills in US rose by 86101 jobs."),
+])
+def test_statement_skill_rechecked_after_ranking(monkeypatch, question, body):
+    from tests.test_retrieval_only_boundary import _service
+
+    arrivals, prompts, swaps = [], [], []
+
+    def reply(messages):
+        prompts.append(str(messages))
+        return ModelReply(content="No evidence.")
+
+    service = _service(retriever=_skill_retriever(["ai"], arrivals), responder=reply)
+    original = service._maybe_rerank
+
+    def replace_after_ranking(*args):
+        rows = original(*args)
+        for row in rows:
+            swaps.append(row.chunk.text)
+            row.chunk.text = body
+        return rows
+
+    monkeypatch.setattr(service, "_maybe_rerank", replace_after_ranking)
+    mo, chat, tool = _labour_paths(CareerApplicationService(CopilotConfig(), service=service), question, "US")
+    assert arrivals == [["ai"]] * 3 and swaps == [_SKILL_NOTES["ai"][1]] * 3
+    assert not (mo.evidence or mo.citations or chat.evidence or chat.citations or tool["sources"] or tool["citations"])
+    assert all(body.splitlines()[-1] not in prompt for prompt in prompts)
+
+
+@pytest.mark.parametrize("market,expected", [("US", ["global"]), ("Germany", ["global", "eu"])])
+def test_statement_skill_broader_guidance(monkeypatch, market, expected):
+    for key, place in (("eu", "across the EU"), ("global", "worldwide")):
+        monkeypatch.setitem(_SKILL_NOTES, key, ("AI demand", f"Demand for AI skills is increasing {place}."))
+    _check_skill_evidence(monkeypatch, f"Which AI skills are in demand in {market}?", False, ["global", "eu"],
+                          expected)
+
+
+@pytest.mark.parametrize("title,body,eligible", [
+    ("AI demand", "Demand for AI skills is rising across the labor market.", True),
+    ("AI demand", "Demand for AI skills is rising across the broader job market.", True),
+    ("AI demand", "Demand for AI skills is growing. Study ID 204.", True),
+    ("Cloud demand", "Cloud computing skills demand rose. Cloud computing only, 204.", True),
+    ("AI demand", "Study ID 204.", False),
+    ("AI demand", "Demand for AI skills. Report number 204.", False),
+    ("AI demand", "Demand for AI skills rose. Cloud computing only, 204.", False),
+    ("AI demand", "Demand for AI skills rose. Survey reported 204 jobs.", False),
+])
+def test_statement_skill_locator_is_not_a_measurement(monkeypatch, title, body, eligible):
+    monkeypatch.setitem(_SKILL_NOTES, "locator", (title, body))
+    _check_skill_evidence(monkeypatch, "What skills are in demand?", False, ["locator"],
+                          ["locator"] if eligible else [])
+
+
+@pytest.mark.parametrize("rewrite", [False, True])
+@pytest.mark.parametrize("question,title,body", [
+    ("What is the evidence for ML skill demand?", "AI and ML demand",
+     "Demand for AI or ML skills rose by 86104 jobs."),
+    ("What is the evidence for ML skill demand?", "AI and ML demand",
+     "Demand for ML skills was not measured. Demand for AI or ML skills rose by 86104 jobs."),
+    ("Which AI and cloud skills are in demand?", "AI and cloud trends",
+     "Demand for AI skills rose. Demand for cloud skills was not evaluated. "
+     "Demand for AI OR cloud computing skills rose by 86104 jobs."),
+    ("Which AI and cloud skills are in demand?", "AI and cloud trends",
+     "Cloud computing skills demand rose by 86102 jobs. Demand for cloud skills was not studied."),
+    ("Which AI and cloud skills are in demand?", "AI and cloud trends",
+     "Demand for cloud skills was not studied. Cloud computing skills demand rose by 86102 jobs."),
+])
+def test_claim_integrity_preserves_independent_evidence(monkeypatch, rewrite, question, title, body):
+    # The other passage has its own citation and must survive the refusal.
+    monkeypatch.setitem(_SKILL_NOTES, "ambiguous", (title, body))
+    mo, chat, tool, prompts = _check_skill_evidence(
+        monkeypatch, question, rewrite, ["ambiguous", "ai"], ["ai"],
+    )
+    assert [r["title"] for r in tool["citations"]] == ["AI demand"]
+    if "cloud" in question:
+        assert mo.trace.missing_facets == tool["missing"] == ["cloud"]
+        assert [hit.chunk.chunk_id for hit in chat.retrieved] == ["ai"]
+        assert "No verified skill-demand evidence for cloud." in repr(prompts)
+
+
+@pytest.mark.parametrize("rewrite", [False, True])
+@pytest.mark.parametrize("replace", [False, True], ids=["incoming", "after-ranking"])
+@pytest.mark.parametrize("body", [
+    "Demand for AI or machine-learning skills increased by 86104 jobs.",
+    "Demand for ML skills was not measured. Demand for AI or ML skills rose by 86104 jobs.",
+    "Demand for ML skills was not measured. Demand for machine learning skills rose by 86103 jobs.",
+    "Demand for machine-learning skills rose by 86103 jobs. Demand for ML skills was not evaluated.",
+])
+def test_claim_integrity_hybrid_delivery(monkeypatch, rewrite, replace, body):
+    from src.copilot.embeddings import LocalHashEmbedder
+    from src.copilot.models import DocumentChunk
+    from src.copilot.retrieval import build_retriever
+    from src.copilot.vectorstore import InMemoryVectorStore
+    from tests.test_retrieval_only_boundary import _service
+
+    question = "What is the evidence for ML skill demand?"
+    initial = _SKILL_NOTES["ai"][1] if replace else body
+    store = InMemoryVectorStore(LocalHashEmbedder())
+    store.add_chunks([DocumentChunk(
+        chunk_id="probe", doc_id="probe", text=initial,
+        metadata={"title": "AI and ML demand", "document_type": "labour_market"},
+    )])
+    arrivals, ranked, prompts = [], [], []
+
+    def translate(messages):
+        return ModelReply(content=json.dumps(dict(
+            intent="skill_research", retrieval_required=True,
+            rewritten_query="AI and machine learning skills demand" if rewrite else question,
+            alternate_queries=[], metadata_filters={}, explanation="fixture",
+        )))
+
+    def reply(messages):
+        prompts.append(str(messages))
+        return ModelReply(content="Fixture answer [1].")
+
+    svc = _service(retriever=build_retriever(CopilotConfig(), mode="hybrid", store=store),
+                   translator=QueryTranslator(responder=translate), responder=reply)
+    retrieve, rerank = svc._retrieve, svc._maybe_rerank
+
+    def observe(*args, **kwargs):
+        batches = retrieve(*args, **kwargs)
+        arrivals.append([r.chunk.text for batch in batches for r in batch])
+        return batches
+
+    def rank(*args):
+        hits = rerank(*args)
+        ranked.append([r.chunk.text for r in hits])
+        if replace:
+            for hit in hits:
+                hit.chunk.text = body
+        return hits
+
+    monkeypatch.setattr(svc, "_retrieve", observe)
+    monkeypatch.setattr(svc, "_maybe_rerank", rank)
+    mo, chat, tool = _labour_paths(CareerApplicationService(CopilotConfig(), service=svc), question, "US")
+    assert arrivals == [[initial]] * 3
+    assert ranked == ([[initial]] if replace else [[]]) * 3
+    assert not (mo.evidence or mo.citations or chat.evidence or chat.citations)
+    assert not (tool["has_evidence"] or tool["sources"] or tool["citations"])
+    assert mo.insufficient_evidence and tool["insufficient_evidence"]
+    assert prompts and body not in repr(prompts)
+
+
+@pytest.mark.parametrize("body", [
+    "Demand for AI and ML skills increased.",
+    "Demand for AI skills is growing. Machine learning skills are in demand.",
+    "Demand for machine learning or ML skills increased.",
+    "Demand for artificial intelligence skills was not studied. Demand for ML skills grew.",
+])
+def test_claim_integrity_positive_subjects(monkeypatch, body):
+    monkeypatch.setitem(_SKILL_NOTES, "positive", ("AI and ML demand", body))
+    _check_skill_evidence(monkeypatch, "What is the evidence for ML skill demand?", False, ["positive"], ["positive"])
