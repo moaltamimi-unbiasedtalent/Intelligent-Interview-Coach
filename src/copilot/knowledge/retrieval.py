@@ -14,16 +14,28 @@ from __future__ import annotations
 
 import os
 import re
+from contextlib import contextmanager
+from contextvars import ContextVar
+from copy import deepcopy
 from dataclasses import dataclass, field
+from typing import TYPE_CHECKING
 
 from pydantic import PrivateAttr
 
 from src.copilot import constants
 from src.copilot.knowledge import manifest as km
 from src.copilot.knowledge.resolver import (
+    OccupationCandidate,
     ResolvedOccupation,
+    _market_codes,
+    _resolve_occupation,
+    _singular,
+    extract_occupation_phrase,
+    labour_title_markets,
+    occupational_demand,
     resolve_occupation,
     same_occupation_title,
+    skill_topics,
     title_variants,
 )
 from src.copilot.knowledge.router import RetrievalLane, detect_country, source_priority
@@ -31,6 +43,11 @@ from src.copilot.knowledge.transitions import compare_occupations
 from src.copilot.models import KnowledgeEvidence
 from src.copilot.security.injection import SURFACE_CHUNK, scan_text
 from src.copilot.security.rag_guard import injection_risk_from_scan
+
+# Admin policy imports this package before defining the licence constants
+# needed by knowledge_approval. Import it at runtime only at the points of use.
+if TYPE_CHECKING:
+    from src import knowledge_approval as ka
 
 __all__ = ["StructuredRetrievalCoordinator", "StructuredOutcome", "build_default_coordinator"]
 
@@ -56,6 +73,428 @@ class _RoleEvidence(KnowledgeEvidence):
     _role_binding: _RoleBinding = PrivateAttr()
 
 
+def _labour_approved(coord, entry, register, market, feature):
+    """The same registered witness is required for a choice and its eventual use."""
+    from src import knowledge_approval as ka
+    from src.copilot.knowledge.evidence_integrity import ORIGIN_VERIFIED_REAL
+
+    return (entry and coord._meta.get(entry.source_id) == entry
+            and entry.publisher and entry.publisher.strip() and entry.country
+            and re.fullmatch(r"https?://[^\s/?#]+[^\s]*", entry.source_url or "")
+            and entry.source_id not in coord.fixture_sources
+            and coord.origin_class_of(entry.source_id) == ORIGIN_VERIFIED_REAL
+            and register.is_enabled(entry.source_id, market)
+            and feature in register.features.get((entry.source_id, market), ())
+            and ka.decide(register, entry.source_id, market, source_country=entry.country).allowed)
+
+
+@dataclass
+class _LabourRequest:
+    """Carry one approval decision through adapters that can forward only country."""
+
+    lane: str
+    query: str
+    country: str | None
+    market: str | None
+    register: ka.Register = field(repr=False)
+    outcome: StructuredOutcome | None = field(default=None, repr=False)
+    scope: _LabourScope | None = field(default=None, repr=False)
+    native: dict[int, tuple[KnowledgeEvidence, KnowledgeEvidence]] = field(default_factory=dict, repr=False)
+
+    def begin(self, outcome):
+        self.outcome = outcome
+        self.native.clear()
+
+    def authorize(self, row):
+        # Only rows emitted by the native producer have occupational authority.
+        # Keep the object alive and its contents independent of later mutations.
+        self.native[id(row)] = (row, row.model_copy(deep=True))
+
+    def capture(self, outcome):
+        self.scope = deepcopy(outcome._labour_scope)
+        # A delegate cannot restore a row removed by country or fixture filtering.
+        self.native = {id(row): self.native[id(row)] for row in outcome.evidence if id(row) in self.native}
+
+    def final_rows(self, evidence):
+        if not self.native:
+            # Supplements have no native occupational or demonstration authority.
+            if self.scope and not self.scope.phrase and self.market == self.country:
+                return self.scope.adapter_rows(evidence, self.country, self.register, self.market)
+            return []
+        kept = []
+        for row in evidence:
+            binding = self.native.pop(id(row), None)
+            if binding and row is binding[0] and row.model_dump_json() == binding[1].model_dump_json():
+                kept.append(binding[1])
+        return kept
+
+    @contextmanager
+    def bind(self):
+        token = _active_labour.set(self)
+        try:
+            yield
+        finally:
+            _active_labour.reset(token)
+
+
+_active_labour: ContextVar[_LabourRequest | None] = ContextVar("active_labour", default=None)
+_ROLE_KEYS = ("canonical_occupation_id", "occupation_title", "occupation_code", "source_occupation_id", "occupation")
+
+
+# Unqualified skill notes are cited as whole passages. Require a complete
+# assertion per clause, not independent matches for a subject and a statistic.
+_AI_FAMILY = frozenset({"ai", "machine learning"})
+_NUMBER_WORDS = frozenset(
+    "zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen "
+    "seventeen eighteen nineteen twenty thirty forty fifty sixty seventy eighty ninety hundred thousand "
+    "million billion and point".split()
+)
+_SKILL_TREND = (
+    r"(?:rose|grew|fell|dropped|(?:has |had )?(?:increased|decreased|declined|grown|risen|fallen)"
+    r"|(?:is|was|remains|remained) (?:increasing|growing|rising|falling|declining|high|strong|low|stable|steady)"
+    r"|(?:is|are) in (?:high |strong )?demand)"
+)
+_SKILL_STATEMENT = re.compile(
+    r"(?:(?:in|across) (?P<prefix>[\w -]{1,60}), )?"
+    r"(?:(?:the )?demand for (?:the )?(?P<subject>[\w &-]{1,100}?) skills?"
+    r"|(?P<topic>[\w &-]{1,100}?) skills? demand"
+    r"|(?P<direct>[\w &-]{1,100}?) skills?(?= (?:is|are) in ))"
+    r"(?: (?:in|across|for) (?P<context>[\w -]{1,80}?))? "
+    r"(?:(?P<absent>(?:was|is) not (?:measured|evaluated|studied))|"
+    rf"(?:(?P<trend>{_SKILL_TREND})|doubled|tripled)"
+    r"(?P<amount> (?:by|to) (?:\d[\d,]*(?:\.\d+)?%?|(?P<words>[a-z-]+(?: [a-z-]+){0,5}?))"
+    r"(?: (?:percent|per cent|percentage points?|jobs?|positions?|vacancies|openings))?)?"
+    r"(?P<period> (?:(?:in |over )?(?:the )?(?:last|this|previous) (?:survey|quarter|year|month)|in \d{4}))?"
+    r"(?: (?:in|across) (?P<place>[\w -]{1,60})| (?:globally|worldwide))?)", re.I,
+)
+
+
+def _note_subject(subject: str) -> frozenset[str]:
+    return skill_topics(re.sub(r"\bmachine-learning\b", "machine learning", subject, flags=re.I), note=True)
+
+
+def _statement_subject(subject: str) -> frozenset[str]:
+    return _note_subject(re.sub(r"\bcloud computing\b", "cloud", subject, flags=re.I))
+
+
+def _statement_market(statement, country, background_only):
+    """Check all explicit places, without turning a field of use into a country."""
+    for key in ("prefix", "context", "place"):
+        place = statement[key]
+        if not place or re.fullmatch(
+            r"(?:the )?(?:world|(?:global |broader )?(?:(?:labou?r|job|employment) )?markets?)", place, re.I,
+        ):
+            continue
+        codes = _market_codes(place)
+        if codes:
+            if country and not all(tag_matches_country(code, country) for code in codes):
+                return False
+        elif (background_only or key != "context" or detect_country(place)
+              or not re.fullmatch(r"(?:[a-z-]+ ){0,3}(?:systems|management|applications|services)(?: exclusively)?",
+                                  place, re.I)):
+            return False
+    return True
+
+
+def _note_reference(line: str, subjects: set[str]) -> bool:
+    """A trailing source locator can accompany a claim, never establish one."""
+    if not subjects:
+        return False
+    if re.fullmatch(r"(?:survey|report|study|source) (?:marker|id|number|ref) [0-9]+", line, re.I):
+        return True
+    label = re.fullmatch(r"([\w -]{1,100}) only, [0-9]+", line, re.I)
+    return bool(label and _statement_subject(label[1]) & subjects)
+
+
+def _note_topics(text: str, requested, background_only: bool, country=None) -> frozenset[str]:
+    """Count only affirmative support in the screened text. Never infer approval."""
+    subjects = set()
+    unmeasured = set()
+    text = re.sub(r"\bU\.S\.(?:A\.)?", "US", text)
+    for line in re.split(r"[;\n]|[.!](?=\s|$)", text):
+        if not line.strip():
+            continue
+        line = " ".join(line.split())
+        if not background_only and _note_reference(line, subjects):
+            continue
+        statement = _SKILL_STATEMENT.fullmatch(line)
+        if not statement or not _statement_market(statement, country, background_only):
+            return frozenset()
+        subject = statement["subject"] or statement["topic"] or statement["direct"]
+        topics = _statement_subject(subject)
+        if not topics:
+            return frozenset()
+        if statement["absent"]:
+            unmeasured.update(topics)
+            continue  # An explicit gap can accompany evidence for another topic.
+        # A statistic over alternatives cannot substantiate either separately.
+        # Resolve aliases first so "ML or machine learning" remains one topic.
+        if len(topics) > 1 and " or " in subject.casefold():
+            return frozenset()
+        if statement["words"] and not set(re.split("[ -]", statement["words"].casefold())) <= _NUMBER_WORDS:
+            return frozenset()
+        # A combined AI/ML note may describe the two components in separate
+        # statements. Still require the requested component in the final set.
+        if not _topic_matches(requested, topics) and not (requested & _AI_FAMILY and topics <= _AI_FAMILY):
+            return frozenset()
+        # A period without approved measurements admits only an unquantified
+        # trend. No free-form suffix, even if a number is spelled out.
+        if background_only and (statement["amount"] or statement["period"] or not statement["trend"]):
+            return frozenset()
+        subjects.update(topics)
+    # Citations include the whole passage. Reject conflicting claims about
+    # the same topic in either order, without affecting independent passages.
+    if not subjects.isdisjoint(unmeasured):
+        return frozenset()
+    return frozenset(subjects) if _topic_matches(requested, subjects) else frozenset()
+
+
+def _topic_matches(requested, supported):
+    if "skills" in requested:
+        return bool(supported)
+    if "technical" in requested:
+        requested = requested | {"ai", "machine learning", "cloud", "deep learning", "digital", "software"}
+    return bool(requested & supported)
+
+
+@dataclass(frozen=True)
+class _LabourScope:
+    """Request-local evidence permissions, independent of available statistic rows."""
+
+    phrase: str
+    roles: tuple[OccupationCandidate, ...] = ()
+    sources: dict[str, str] = field(default_factory=dict)  # approved outlook source -> publisher country
+    overview: bool = False  # legacy compensation adapters can also supply general role overviews
+    background_only: bool = False  # no approved source for the requested period
+
+    @staticmethod
+    def _publisher(meta, source_id=None):
+        from src import knowledge_approval as ka
+        from src.copilot.knowledge.evidence_integrity import ORIGIN_VERIFIED_REAL
+
+        sid = ka.source_key(meta, source_id)
+        if not sid or meta.get("manifest_source_id", sid) != sid:
+            return None
+        # A document may be namespaced under its publisher. A second publisher
+        # cannot borrow the first one's approval or its verified origin.
+        raw = meta.get("source_id", source_id if source_id is not None else sid)
+        # A structured citation binds the complete document ID, including
+        # any namespace. Only the approval lookup uses the publisher root.
+        if source_id is not None and raw != source_id:
+            return None
+        if raw != sid and (not isinstance(raw, str) or not re.fullmatch(re.escape(sid) + r"(?::[^\s:]+)+", raw)):
+            return None
+        if (meta.get("synthetic") or meta.get("origin_class", ORIGIN_VERIFIED_REAL) != ORIGIN_VERIFIED_REAL
+                or ("data_origin" in meta and meta["data_origin"] not in constants.REAL_ORIGINS)):
+            return None
+        return sid
+
+    @staticmethod
+    def _compatible_markets(country, tags, markets):
+        # A conflicting explicit tag or title cannot be overridden by a match
+        # elsewhere in the row. Preserve the normal broader-context rules.
+        return (all(not country or tag_matches_country(tag, country) for tag in tags)
+                and all((not country or tag_matches_country(place, country))
+                        and all(tag_matches_country(tag, place) for tag in tags)
+                        for place in markets))
+
+    @classmethod
+    def unbound_row(cls, item: KnowledgeEvidence, country) -> bool:
+        from src import knowledge_approval as ka
+
+        # A legacy aggregate or compensation adapter cannot establish a role.
+        meta = item.metadata
+        if item.occupation_code is not None or item.occupation_title is not None or any(k in meta for k in _ROLE_KEYS):
+            return False
+        integrity = meta.get("integrity", {})
+        if not isinstance(integrity, dict) or (
+            "integrity" in meta and integrity.get("source_id") != item.source_id
+        ):
+            return False
+        # An adapter has no request-bound origin ledger. Keep compatible
+        # legacy rows, but never let an override select a different approval
+        # key or pass an explicitly non-real row as candidate evidence.
+        sid = ka.source_key(None, item.source_id)
+        if not sid or any(cls._publisher(fields, item.source_id) != sid
+                          or fields.get("source_backed", True) is not True
+                          for fields in (meta, integrity)):
+            return False
+        tags = (item.country, item.geography, meta.get("country"), meta.get("geography"),
+                integrity.get("country"), integrity.get("geography"))
+        # Structured rows need no display title. When present, keep every
+        # recognized market qualifier, independently of the adapter protocol.
+        markets = [place for title in (meta.get("title"), item.source_title) if isinstance(title, str)
+                   for place in labour_title_markets(title) or ()]
+        return cls._compatible_markets(country, tags, markets)
+
+    @staticmethod
+    def _approved_use(sid, register, market, feature):
+        # The shared approval filter labels unregistered development samples.
+        # An enabled source, however, must be approved for this specific use.
+        if not register.is_enabled(sid, market):
+            return not register.enforced
+        return feature in register.features.get((sid, market), ())
+
+    @classmethod
+    def adapter_rows(cls, evidence, country, register, market):
+        """Bind non-native structured citations before ranking or numbering any rows."""
+        from src import knowledge_approval as ka
+
+        if not evidence:
+            return []
+        catalogue = {entry.source_id: entry for entry in km.load_manifest()}
+        kept = []
+        for item in evidence:
+            if not cls.unbound_row(item, country):
+                continue
+            # The register uses the publisher root. Keep the full document ID
+            # for the citation and prefer a specific entry when one exists.
+            sid = ka.source_key(None, item.source_id)
+            entry = catalogue.get(item.source_id) or catalogue.get(sid)
+            pay = (item.retrieval_lane == constants.LANE_COMPENSATION
+                   and item.evidence_type == "compensation" and entry is not None
+                   and entry.storage_target == constants.LANE_COMPENSATION)
+            if not cls._approved_use(sid, register, market, "compensation" if pay else "labour_outlook"):
+                continue
+            if entry is None:
+                # Opaque legacy references cannot substantiate an integrity claim.
+                if "integrity" not in item.metadata:
+                    kept.append(item)
+                continue
+            # Pre-catalogue adapters used the ID itself as a placeholder
+            # when no attribution was supplied. It cannot name another source.
+            legacy_id = (item.source_title == item.source_id and item.publisher is None
+                         and item.source_url is None)
+            if ((item.publisher is not None and item.publisher != entry.publisher)
+                    or (item.source_url is not None and item.source_url != entry.source_url)
+                    or (item.source_title is not None and item.source_title != entry.title and not legacy_id)):
+                continue
+            # Fill omitted legacy display fields only from the same catalogue
+            # entry. Never rewrite a contradiction or mutate the adapter's row.
+            kept.append(item.model_copy(update={
+                "publisher": entry.publisher, "source_title": entry.title, "source_url": entry.source_url,
+            }))
+        return kept
+
+    def permits_result(self, result, country, register, market, targeted):
+        """Apply metadata eligibility and body checks to the same screened hit."""
+        meta = result.metadata or {}
+        if not self.permits_candidate(meta, country, register, market, targeted):
+            return False
+        requested = skill_topics(self.phrase)
+        if not requested or self.roles or targeted:
+            return True
+        supported = _note_topics(result.text, requested, self.background_only, country or market)
+        described = _note_subject(meta["title"].rsplit(" ", 1)[0])
+        # A combined title can document a subset. Only explicit statements
+        # count, including when a second topic was expressly not measured.
+        if described == {"ai"} and "machine learning" in requested:
+            return "ai" in supported
+        return _topic_matches(requested, described & supported)
+
+    def missing_topics(self, evidence) -> set[str]:
+        requested = skill_topics(self.phrase)
+        if len(requested) < 2:
+            return set()
+        delivered = (_note_topics(item.text, requested, self.background_only) for item in evidence)
+        return set(requested).difference(*delivered)
+
+    def permits_candidate(self, meta, country, register, market, targeted):
+        if self.roles or targeted:
+            return self.permits_passage(meta, country)
+        return self.permits_general_evidence(meta, country, register, market)
+
+    def permits_general_evidence(self, meta, country, register, market):
+        """Apply the same market approval to aggregate passages as to adapter rows."""
+        from src import knowledge_approval as ka
+
+        # A supplied development label must never confer a use in enforced mode.
+        if skill_topics(self.phrase):
+            if register.enforced or any(k in meta for k in ("manifest_source_id", "source_id", "knowledge_source_id")):
+                return False
+            # Approval follows the selected market. For geographic relevance
+            # prefer the place explicitly asked about, else the selected market.
+            country = country or market
+        if not self.permits_general(meta, country):
+            return False
+        title = meta["title"]
+        # Role summaries and general notes are not outlook statistics. An
+        # ancillary earnings series in a role overview uses its own grant.
+        if self.overview and meta.get("document_type") == "occupation":
+            return True
+        if labour_title_markets(title) is None:
+            return True
+        pay = self.overview and re.search(r"\bearnings\b", title, re.I)
+        return self._approved_use(ka.source_key(meta), register, market, "compensation" if pay else "labour_outlook")
+
+    def permits_general(self, meta, country):
+        if any(k in meta for k in _ROLE_KEYS):
+            return False
+        # The development approval filter labels anonymous topic notes. They
+        # have no publisher to verify and can never establish a role.
+        if not self._publisher(meta):
+            if (meta.get("source_qualification") != "UNQUALIFIED" or meta.get("document_type") != "labour_market"
+                    or any(k in meta for k in ("manifest_source_id", "source_id", "knowledge_source_id"))):
+                return False
+        tags = (meta.get("country"), meta.get("geography"))
+        title = meta.get("title")
+        if not isinstance(title, str) or not title.strip():
+            return False
+        markets = labour_title_markets(title) if meta.get("document_type") != "occupation" else None
+        if not self._compatible_markets(country, tags, markets or ()):
+            return False
+        # Both pre-fusion and final delivery use the original resolved phrase.
+        # A market-wide grant or a generic note provides no skill subject.
+        requested = skill_topics(self.phrase)
+        if requested:
+            note = re.fullmatch(r"(.+?) (?:demand|trends?)", title, re.I)
+            if (not note or markets is not None or meta.get("document_type") != "labour_market"
+                    or meta.get("source_qualification") != "UNQUALIFIED"):
+                return False
+            described = _note_subject(note[1])
+            # An umbrella heading still needs explicit support in the passage.
+            if described == _AI_FAMILY:
+                return _topic_matches(requested, described)
+            if described == {"ai"} and "machine learning" in requested:
+                return True
+            return bool(described) and all(_topic_matches(requested, {term}) for term in described)
+        if meta.get("document_type") != "occupation":
+            # A missing type or role code does not turn a handbook title into
+            # general guidance. Admit only recognizable market or topic notes.
+            if markets is not None:
+                return True
+            if meta.get("document_type") == "governed_knowledge" and meta.get("knowledge_source_id"):
+                return bool(re.fullmatch(r"(?:gov(?:erned)?|general|market) notes?", title, re.I))
+            from src.copilot.knowledge.evidence_integrity import looks_like_occupation_title
+
+            # A market-wide question has no skill subject. A development
+            # topic note must not displace or stand in for the requested total.
+            if not self.phrase and not self.overview:
+                return False
+            topic = re.fullmatch(r"(\w+) (?:demand|trends?)", title, re.I)
+            return (meta.get("document_type") == "labour_market"
+                    and meta.get("source_qualification") == "UNQUALIFIED"
+                    and topic is not None and not looks_like_occupation_title(topic[1]))
+        # Older Occupational Outlook Handbook overviews use a series-prefixed
+        # title without a code. Match the complete requested topic, never a
+        # neighbouring title. This cannot qualify a statistic or a known role.
+        return (self.overview and meta.get("manifest_source_id") == "bls_ooh"
+                and title.startswith("OOH ")
+                and same_occupation_title(title[4:], self.phrase.removesuffix(" role")))
+
+    def permits_passage(self, meta, country):
+        sid = self._publisher(meta)
+        if sid not in self.sources:
+            return False
+        tags = [meta[key] for key in ("country", "geography") if meta.get(key)]
+        if country and not all(tag_matches_country(tag, country) for tag in tags or [self.sources[sid]]):
+            return False
+        code = meta.get("canonical_occupation_id")
+        title = meta.get("occupation_title") or meta.get("title")
+        return any(code == c.occupation_code and isinstance(title, str) and same_occupation_title(title, c.title)
+                   for c in self.roles)
+
+
 @dataclass
 class StructuredOutcome:
     """Result of structured retrieval for one question."""
@@ -76,6 +515,7 @@ class StructuredOutcome:
     role_values: dict[str, tuple[str, ...]] = field(default_factory=dict, repr=False)
     withheld_values: int = 0
     max_value_risk: float = 0.0
+    _labour_scope: _LabourScope | None = field(default=None, repr=False)
 
 
 # Geographies that are not a single nation (a supra-national aggregate such as Cedefop's EU figures, global or unspecified material) may be shown as
@@ -133,6 +573,7 @@ class StructuredRetrievalCoordinator:
         self.competency_repo = competency_repo
         self.labour_repo = labour_repo
         self.credential_repo = credential_repo
+        self._injected_manifest = manifest_entries is not None
         entries = manifest_entries
         if entries is None:
             try:
@@ -184,13 +625,31 @@ class StructuredRetrievalCoordinator:
 
     # -- public API --------------------------------------------------------
 
-    def retrieve(self, decision, query: str, *, country: str | None = None) -> StructuredOutcome:
+    def retrieve(self, decision, query: str, *, country: str | None = None,
+                 market: str | None = None, register=None) -> StructuredOutcome:
         lane = decision.lane
+        request = None
         country = country or detect_country(query)
         out = StructuredOutcome(country=country, lanes=[lane],
                                 source_precedence=source_priority(country))
+        demand = occupational_demand(query)
         try:
-            if lane == RetrievalLane.COMPENSATION:
+            if demand and demand.topic:
+                # No occupation, statistical series or sample-store fallback
+                # is a skill-specific authority, including on temporal lanes.
+                out._labour_scope = _LabourScope(demand.topic, background_only=demand.restricted)
+                out.insufficient = True
+                out.notes.append("No verified skill-demand series available.")
+            elif demand and demand.restricted:
+                # The stores cannot attest a live or relative period. Nor can
+                # we discard an incomplete market suffix. Resolve ambiguity
+                # without offering an undated series or national vacancy rate.
+                match = self._resolve(query, country, out)
+                if not match or not match.ambiguous:
+                    out.resolved = ResolvedOccupation(phrase=extract_occupation_phrase(query))
+                out.insufficient = True
+                out.notes.append("No occupational evidence verified for the requested period or qualifier.")
+            elif lane == RetrievalLane.COMPENSATION:
                 self._role_or_comp_compensation(query, country, out)
             elif lane in (RetrievalLane.STRUCTURED_ROLE,):
                 self._role(query, country, out)
@@ -200,12 +659,19 @@ class StructuredRetrievalCoordinator:
                 self._competency(query, out)
             elif lane == RetrievalLane.SENIORITY:
                 self._seniority(query, out)
-            elif lane == RetrievalLane.FORECAST:
-                self._labour(query, country, out, kind="forecast")
-            elif lane == RetrievalLane.OPENINGS:
-                self._labour(query, country, out, kind="openings")
-            elif lane == RetrievalLane.SHORTAGE:
-                self._labour(query, country, out, kind="shortage")
+            elif lane in (RetrievalLane.FORECAST, RetrievalLane.OPENINGS, RetrievalLane.SHORTAGE):
+                from src import knowledge_approval as ka
+                from src.copilot.knowledge.approval_filter import effective_market
+
+                request = _active_labour.get()
+                if request is not None:
+                    if (lane, query, country) != (request.lane, request.query, request.country):
+                        raise ValueError("Inconsistent labour request")
+                    register, market = request.register, request.market
+                    request.begin(out)
+                out._labour_scope = _LabourScope(extract_occupation_phrase(query))
+                self._labour(query, country, out, kind=lane, market=effective_market(market, country),
+                             register=register if register is not None else ka.current())
             elif lane == RetrievalLane.TRANSITION:
                 self._transition(query, country, out)
             elif lane in (RetrievalLane.EDUCATION, RetrievalLane.TRAINING,
@@ -244,14 +710,19 @@ class StructuredRetrievalCoordinator:
                 out.notes.append("Evidence from synthetic sample data was withheld (" + ", ".join(dropped) + "): it is not official data and is not used as candidate guidance.")
                 out.evidence = kept
                 out.insufficient = out.insufficient or not kept
+        if request is not None and (lane, query, country) == (request.lane, request.query, request.country):
+            request.capture(out)
         return out
 
     # -- lane producers ----------------------------------------------------
 
-    def _resolve(self, query, country, out) -> ResolvedOccupation | None:
+    def _resolve(self, query, country, out, *, sample_catalogues=frozenset()) -> ResolvedOccupation | None:
         if self.role_repo is None:
             return None
-        resolved = resolve_occupation(self.role_repo, query, country=country)
+        if sample_catalogues:
+            resolved = _resolve_occupation(self.role_repo, query, country=country, sample_catalogues=sample_catalogues)
+        else:
+            resolved = resolve_occupation(self.role_repo, query, country=country)
         out.resolved = resolved
         out.structured_queries.append(f"role.search('{resolved.phrase}')")
         if resolved.ambiguous:
@@ -511,13 +982,84 @@ class StructuredRetrievalCoordinator:
             out.notes.append("No source-backed seniority behaviours matched; "
                              "seniority is described by frameworks, never a fabricated years rule.")
 
-    def _labour(self, query, country, out, *, kind: str) -> None:
+    def _labour_sources(self, resolved, register, market) -> tuple[_LabourScope, set[str]]:
+        """Check role witnesses and outlook evidence against the same customer approval snapshot."""
+        denied = _LabourScope(resolved.phrase)
+        if not market or not register.enabled or not self._origins:
+            return denied, set()
+        entries = km.load_manifest()
+        published = {entry.source_id: entry for entry in entries}
+        if len(published) != len(entries):
+            return denied, set()
+
+        def approved(entry, feature):
+            return _labour_approved(self, entry, register, market, feature)
+
+        roles = []
+        publishers = set()
+        for candidate in resolved.candidates:
+            sid, code, title = candidate.source_id, candidate.occupation_code, candidate.title
+            entry = published.get(sid)
+            if not approved(entry, "role_definition") or entry.storage_target != constants.LANE_STRUCTURED_ROLE:
+                continue
+            row = self.role_repo.get_occupation(code)
+            if row and (row.get("source_id"), row.get("occupation_code"), row.get("title")) == (sid, code, title):
+                roles.append(candidate)
+                publishers.add(entry.publisher.strip().casefold())
+        if len(publishers) < (2 if resolved._inferred_group else 1):
+            return denied, set()
+        sources = {sid: published[sid].country for sid, m in register.enabled
+                   if m == market and approved(published.get(sid), "labour_outlook")}
+        statistics = {sid for sid in sources if published[sid].source_type == "labour_market_forecast"}
+        return _LabourScope(resolved.phrase, tuple(roles), sources), statistics
+
+    def _labour(self, query, country, out, *, kind: str, market, register) -> None:
+        # Only injected, unledgered test stores can exercise sample data.
+        # A production origin ledger (even an empty one) never takes this path.
+        sample = (self._injected_manifest and self._origins is None
+                  and not register.enforced and register.empty)
+        catalogues = frozenset(
+            sid for sid, entry in self._meta.items()
+            if sample and sid not in self.fixture_sources and sid.startswith("fx_")
+            and str(entry.source_url).startswith("https://fixtures.invalid/")
+        )
         if self.labour_repo is None:
+            # Keep the identity private: no answerable structured choice can be offered.
+            out.insufficient = True
             out.notes.append("No labour-market store available.")
+            if self.role_repo is not None:
+                match = resolve_occupation(self.role_repo, query, country=country)
+                if match.best and not match.ambiguous:
+                    out._labour_scope, _ = self._labour_sources(match, register, market)
             return
-        resolved = self._resolve(query, country, out)
-        phrase = resolved.phrase if resolved else query
-        variants = title_variants(phrase)
+        if sample:
+            out._labour_scope = None  # preserve the isolated synthetic evaluation path
+        resolved = self._resolve(query, country, out, sample_catalogues=catalogues)
+        if resolved is None:
+            out.resolved = resolve_occupation(None, query, country=country)
+            out.insufficient = True
+            return
+        if resolved.ambiguous:
+            out.insufficient = True
+            return
+        phrase = resolved.phrase
+        # A failed identity check must not mark narrative neighbours as known
+        # occupations either. Keep the requested phrase for safe withholding.
+        out.resolved = ResolvedOccupation(phrase=phrase)
+        if not resolved.best and (not sample or catalogues):
+            out.insufficient = True
+            return
+        allowed = None
+        if not sample:
+            out._labour_scope, allowed = self._labour_sources(resolved, register, market)
+            if not allowed:
+                out.insufficient = True
+                return
+            resolved = resolved.model_copy(update={"candidates": list(out._labour_scope.roles)})
+        # Some isolated sample stores supply only a literal labour label.
+        # Never use a substring hit as evidence for a different occupation.
+        names = [resolved.best.title] if resolved.best else title_variants(phrase)
+        variants = list(dict.fromkeys(_singular(name.strip().casefold()) for name in names))
         rows: list = []
         for v in variants:
             if kind == "forecast":
@@ -531,6 +1073,9 @@ class StructuredRetrievalCoordinator:
             else:
                 rows.extend(self.labour_repo.shortages_for(v, country))
                 lane = RetrievalLane.SHORTAGE
+        rows = [r for r in rows if (allowed is None or r.get("source_id") in allowed)
+                and isinstance(r.get("occupation"), str)
+                and any(same_occupation_title(r["occupation"], name) for name in names)]
         etype = kind
         out.structured_queries.append(f"labour.{kind}_for(~{variants}, country={country!r})")
         if kind == "openings" and country and rows and not any(_same_country(r.get("geography"), country) for r in rows):
@@ -540,14 +1085,21 @@ class StructuredRetrievalCoordinator:
             out.notes.append(f"No structured {kind} record for '{phrase}'"
                              + (f" in {country}." if country else "."))
             return
+        out.resolved = resolved
         for i, r in enumerate(rows[:6]):
             sid = r.get("source_id", "")
             if sid not in out.sources_considered:
                 out.sources_considered.append(sid)
-            out.evidence.append(self._evidence(
+            row = self._evidence(
                 eid=f"{kind}:{sid}:{i}", source_id=sid, lane=lane, etype=etype,
                 occ_title=r.get("occupation"), country=r.get("country"),
-                year=r.get("reference_year"), score=2.6, text=self._labour_text(kind, r)))
+                year=r.get("reference_year"), score=2.6,
+                text=("[SYNTHETIC SAMPLE DATA, not official data] " if sample else "") + self._labour_text(kind, r),
+                metadata={"data_origin": "synthetic_fixture"} if sample else None)
+            request = _active_labour.get()
+            if request is not None and request.outcome is out:
+                request.authorize(row)
+            out.evidence.append(row)
 
     @staticmethod
     def _labour_text(kind: str, r: dict) -> str:
