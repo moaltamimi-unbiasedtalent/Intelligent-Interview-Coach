@@ -15,6 +15,7 @@ recorded in the trace — it never crashes the Streamlit session.
 
 from __future__ import annotations
 
+import inspect
 import re
 import time
 from dataclasses import dataclass, field, replace
@@ -265,6 +266,9 @@ class _EvidenceBundle:
     blocked: bool = False
     stop_message: str | None = None
     clarify: str | None = None
+
+
+_LABOUR_LANES = (constants.LANE_FORECAST, constants.LANE_OPENINGS, constants.LANE_SHORTAGE)
 
 
 class CareerIntelligenceService:
@@ -598,9 +602,10 @@ class CareerIntelligenceService:
         # Knowledge-router lane classification — this drives real structured
         # retrieval (roles/compensation/competency/labour-market) alongside vector
         # RAG, not just inspector classification.
-        from src.copilot.knowledge.router import detect_country, route_question
+        from src.copilot.knowledge.resolver import occupational_route
+        from src.copilot.knowledge.router import detect_country
 
-        route_decision = route_question(query)
+        route_decision = occupational_route(query)
         trace.retrieval_lane = route_decision.lane
         trace.detected_country = detect_country(query)
         bundle.route_decision = route_decision
@@ -634,23 +639,39 @@ class CareerIntelligenceService:
         trace.tools_planned = list(route.tools)
         bundle.route = route
 
-        # 5) Hybrid retrieval (controlled).
-        results: list[RetrievalResult] = []
+        from src import knowledge_approval as ka
+        from src.copilot.knowledge import approval_filter
+
+        register = ka.current()
+        trace.source_approval_market = approval_filter.effective_market(market, trace.detected_country)
+        batches = []
         if rag_required:
             _step("Searching knowledge base")
             trace.translated_query_count = len(translated.all_queries)
             started = time.perf_counter()
-            results = self._retrieve(translated, trace)
+            batches = self._retrieve(translated, trace)
             trace.retrieval_latency_ms = round((time.perf_counter() - started) * 1000, 2)
             _step("Combining results")
+
+        # Establish the trusted occupational scope before service-level fusion.
+        structured_evidence, coverage_notes, role_values, clarify_msg, labour = self._structured_retrieval(
+            route_decision, query, trace, register, trace.source_approval_market,
+        )
+        bundle.structured_evidence = structured_evidence
+        bundle.coverage_notes = coverage_notes
+        results: list[RetrievalResult] = []
+        if rag_required:
+            if labour is not None:
+                batches = self._eligible_labour_batches(batches, trace, labour, query, clarify_msg, register)
+            results = self._fuse(batches, trace) if batches else []
             # RAG guard: retrieved chunks are untrusted; drop injected ones.
             screen = screen_results(results)
-            trace.quarantined_chunks = screen.quarantined_count
-            trace.flagged_chunks = len(screen.warned)
-            trace.max_chunk_injection_risk = screen.max_risk
+            trace.quarantined_chunks += screen.quarantined_count
+            trace.flagged_chunks += len(screen.warned)
+            trace.max_chunk_injection_risk = max(trace.max_chunk_injection_risk, screen.max_risk)
             if screen.excluded or screen.warned:
                 trace.notes.append(screen.summary())
-                trace.excluded_chunks = screen.excluded_count
+                trace.excluded_chunks += screen.excluded_count
             results = screen.kept
             # P10D: a question that names a country never receives narrative chunks tagged to ANOTHER nation (chunks carry a country tag; untagged,
             # EU and global chunks are broader context and stay). Dropped chunks are not replaced: fewer results, never wrong-country ones.
@@ -666,20 +687,7 @@ class CareerIntelligenceService:
         trace.context_count = len(results)
         bundle.results = results
 
-        # 5b) Structured multi-lane retrieval (injected coordinator). Runs the
-        # real stores for the router's lane; empty when no coordinator (prior
-        # tests) or lane VECTOR.
-        from src import knowledge_approval as ka
-        from src.copilot.knowledge import approval_filter
-
-        register = ka.current()
-        structured_evidence, coverage_notes, role_values, clarify_msg = self._structured_retrieval(
-            route_decision, query, trace, register, approval_filter.effective_market(market, trace.detected_country)
-        )
-        bundle.structured_evidence = structured_evidence
-        bundle.coverage_notes = coverage_notes
-
-        # 02D: an unqualified source is not retrievable. ONE filter over BOTH channels (narrative chunks incl. Admin-governed, and structured evidence) against the
+        # 02D: an unqualified source is not retrievable. Final check over BOTH channels (narrative chunks incl. Admin-governed, and structured evidence) against the
         # committed approval register for the Candidate's market (selected geography, else the country the question names; never the language). Hosted: dropped,
         # fail closed; development: labelled. Dropped items are not replaced.
         results, structured_evidence, approval = approval_filter.apply(
@@ -700,7 +708,7 @@ class CareerIntelligenceService:
             trace.rag_used = False
 
         # P10D-R1: the shared occupation-grounding decision (one place, both candidate paths).
-        results, clarify_msg = self._apply_occupation_grounding(results, trace, clarify_msg)
+        results, clarify_msg = self._apply_occupation_grounding(results, trace, clarify_msg, labour, query, register=register)
         bundle.results = results
         trace.context_count = len(results)
         bundle.clarify = clarify_msg
@@ -729,7 +737,7 @@ class CareerIntelligenceService:
         return bundle
 
     @staticmethod
-    def _apply_occupation_grounding(results, trace, clarify_msg):
+    def _apply_occupation_grounding(results, trace, clarify_msg, labour=None, query="", *, register):
         """The single occupation-grounding decision used by BOTH ``answer()`` (/career/chat) and ``retrieve_evidence()`` (Mo's agent). Returns ``(results, clarify_message)``.
 
         * KNOWN (the resolver matched a known occupation): narrative chunks that are explicitly about a DIFFERENT occupation are withheld (they are not evidence for this question);
@@ -741,9 +749,18 @@ class CareerIntelligenceService:
         Deterministic: it uses the resolver outcome and chunk metadata only, no similarity threshold, no new occupation mapping, no P10C resolver.
         """
         from src.copilot.knowledge.evidence_integrity import looks_like_occupation_title
+        from src.copilot.knowledge.resolver import has_labour_target
 
+        if labour is not None and results and not trace.resolved_occupation:
+            trace.resolved_occupation = labour.phrase
         phrase = (trace.resolved_occupation or "").strip()
-        titled = looks_like_occupation_title(phrase)
+        # A complete aggregate request has no residual role phrase. Otherwise
+        # keep the target on either side of the labour predicate, even when
+        # the general title heuristic regards it as too long to be a title.
+        if labour is not None:
+            titled = bool(phrase) and not labour.overview and has_labour_target(query, phrase)
+        else:
+            titled = looks_like_occupation_title(phrase)
         # A genuine AMBIGUITY (the resolver found several different occupations for the phrase) is kept even for a bare word such as "data"; only a topic or junk phrase is not.
         if clarify_msg and not looks_like_occupation_title(phrase, allow_topic_single=True):
             clarify_msg = None                          # an "ambiguity" in a phrase that is not an occupation title is not a role clarification
@@ -752,6 +769,17 @@ class CareerIntelligenceService:
             trace.narrative_withheld = len(results)
             trace.notes.append("Ambiguous occupation: clarification requested; evidence withheld.")
             return [], clarify_msg
+        if labour is not None:
+            # A neighbouring document cannot establish an occupation. A matching,
+            # independently approved passage does not establish a structured row.
+            kept = [r for r in results if labour.permits_candidate(
+                r.metadata or {}, trace.detected_country, register, trace.source_approval_market, titled,
+            )]
+            if kept and labour.roles:
+                trace.occupation_candidates = [c.title for c in labour.roles]
+                trace.occupation_candidate_codes = [c.occupation_code for c in labour.roles]
+            trace.narrative_withheld += len(results) - len(kept)
+            results = kept
         if trace.occupation_candidates:
             trace.occupation_grounding = "known"
             codes = set(trace.occupation_candidate_codes)
@@ -768,7 +796,7 @@ class CareerIntelligenceService:
             return kept, None
         if phrase and titled:
             trace.occupation_grounding = "unsupported"
-            trace.narrative_withheld = len(results)
+            trace.narrative_withheld += len(results)
             trace.notes.append(f'No supported occupation matched "{phrase}"; narrative-only matches were withheld to avoid implying occupation-specific evidence.')
             return [], None
         trace.occupation_grounding = "general"
@@ -811,12 +839,13 @@ class CareerIntelligenceService:
         heuristics — no query-translation LLM call, no retrieval, no synthesis,
         no tool execution. Safe to call for free before running ``answer``.
         """
-        from src.copilot.knowledge.router import detect_country, route_question
+        from src.copilot.knowledge.resolver import occupational_route
+        from src.copilot.knowledge.router import detect_country
         from src.copilot.rag.translation import heuristic_translation
 
         cleaned = validate_input(query or "", "query").cleaned
         translated = heuristic_translation(cleaned)
-        route_decision = route_question(cleaned)
+        route_decision = occupational_route(cleaned)
         route = route_for_intent(translated.intent)
         rag_required = route.rag_required and translated.retrieval_required
 
@@ -928,7 +957,7 @@ class CareerIntelligenceService:
 
     def _retrieve(
         self, translated: TranslatedQuery, trace: PipelineTrace
-    ) -> list[RetrievalResult]:
+    ) -> list[list[RetrievalResult]]:
         if self.retriever is None:
             from src.copilot.retrieval import build_retriever
             from src.copilot.vectorstore import build_vector_store
@@ -982,6 +1011,43 @@ class CareerIntelligenceService:
                     break
                 if governed:
                     per_query.append(governed)
+        return per_query
+
+    @classmethod
+    def _eligible_labour_batches(cls, batches, trace, labour, query, clarify_msg, register):
+        """Filter bounded search hits before they compete for a slot. Keep each query's order."""
+        from src.copilot.knowledge import approval_filter
+        from src.copilot.knowledge.resolver import has_labour_target
+
+        # Do not label or otherwise mutate cached chunks. Keep distinct hits
+        # with the same chunk id separate until their eligibility is known.
+        copies = [[item.model_copy(deep=True) for item in batch] for batch in batches]
+        screen = screen_results([item for batch in copies for item in batch])
+        if screen.excluded:
+            trace.quarantined_chunks += screen.quarantined_count
+            trace.excluded_chunks += screen.excluded_count
+            trace.max_chunk_injection_risk = max(trace.max_chunk_injection_risk, screen.max_risk)
+            trace.notes.append(screen.summary())
+        candidates = cls._exclude_other_country_narrative(screen.kept, trace)
+        market = trace.source_approval_market
+        report = approval_filter.FilterReport(market, register.enforced)
+        approved = approval_filter.filter_results(candidates, market, report, register=register)
+        if report.dropped_count:
+            trace.notes.append(report.note())
+            trace.structured_incomplete = True
+        if approved and not trace.resolved_occupation:
+            trace.resolved_occupation = labour.phrase
+        phrase = trace.resolved_occupation
+        targeted = bool(phrase) and not labour.overview and has_labour_target(query, phrase)
+        eligible = {id(item.chunk) for item in approved if not clarify_msg and labour.permits_candidate(
+            item.metadata or {}, trace.detected_country, register, market, targeted,
+        )}
+        kept = [[item for item in batch if id(item.chunk) in eligible] for batch in copies]
+        trace.narrative_withheld += len(approved) - sum(map(len, kept))
+        return kept
+
+    def _fuse(self, per_query, trace):
+        is_hybrid = isinstance(self.retriever, HybridRetriever)
         results = reciprocal_rank_fusion(per_query, top_k=self.top_k)
 
         # Inspector strategy/channels for the non-hybrid retrievers (fused only).
@@ -1128,7 +1194,7 @@ class CareerIntelligenceService:
         from src import knowledge_approval as ka
         from src.copilot.knowledge import approval_filter
         from src.copilot.knowledge.evidence_integrity import looks_like_occupation_title
-        from src.copilot.knowledge.resolver import resolve_occupation
+        from src.copilot.knowledge.resolver import occupational_demand, occupational_route, resolve_occupation
         from src.copilot.knowledge.router import detect_country
 
         checked = validate_input(query, "query")
@@ -1141,7 +1207,11 @@ class CareerIntelligenceService:
             match = resolve_occupation(coord.role_repo, checked.cleaned, country=country)
             if not match.ambiguous or not looks_like_occupation_title(match.phrase, allow_topic_single=True):
                 return []
-            choices = CareerIntelligenceService._clarification_choices(coord, match.candidates, ka.current(), effective)
+            demand = occupational_demand(checked.cleaned)
+            labour = occupational_route(checked.cleaned).lane in _LABOUR_LANES or bool(demand and demand.restricted)
+            choices = CareerIntelligenceService._clarification_choices(
+                coord, match.candidates, ka.current(), effective, labour=labour,
+            )
             return [(c.title, c.occupation_code, c.source_id, coord._meta[c.source_id].publisher,
                      coord._meta[c.source_id].source_url) for c in choices]
 
@@ -1171,11 +1241,12 @@ class CareerIntelligenceService:
             return resolve(StructuredRetrievalCoordinator(role_repo=ReadOnlyRoles(conn), source_origins=load_origins()))
 
     @staticmethod
-    def _clarification_choices(coord, candidates, register, market):
+    def _clarification_choices(coord, candidates, register, market, *, labour):
         """A proposed name is source data too, even when retrieval returned no facts."""
         from src import knowledge_approval as ka
         from src.copilot.knowledge import manifest
         from src.copilot.knowledge.evidence_integrity import ORIGIN_VERIFIED_REAL
+        from src.copilot.knowledge.retrieval import _labour_approved
         from src.copilot.security.injection import SURFACE_CHUNK
 
         choices = {}
@@ -1193,6 +1264,8 @@ class CareerIntelligenceService:
                         or coord.origin_class_of(sid) != ORIGIN_VERIFIED_REAL
                         or not ka.decide(register, sid, market, source_country=entry.country).allowed):
                     continue
+                if labour and not _labour_approved(coord, entry, register, market, "role_definition"):
+                    continue
                 if (not title.strip() or not title.isprintable() or not code.strip()
                         or scan_text(title, surface=SURFACE_CHUNK).flagged):
                     continue
@@ -1206,18 +1279,70 @@ class CareerIntelligenceService:
 
     def _structured_retrieval(self, route_decision, query, trace, register, market):
         """Run the injected structured coordinator; record trace + coverage notes."""
+        from src.copilot.knowledge.resolver import extract_occupation_phrase, occupational_demand
+        from src.copilot.knowledge.retrieval import StructuredRetrievalCoordinator, _LabourRequest, _LabourScope
+
         coord = self.knowledge_coordinator
+        demand = occupational_demand(query)
+        restricted = demand is not None and demand.restricted
+        labour_lane = route_decision.lane in _LABOUR_LANES or restricted
+        labour = _LabourScope(extract_occupation_phrase(query)) if labour_lane else None
+        if labour is not None and demand and demand.subject:
+            # Keep the requested phrase even when translation produces no search hits.
+            # Only the coordinator can supply matched candidates and approved sources.
+            trace.resolved_occupation = labour.phrase
         if coord is None:
-            return [], [], {}, None
+            return [], [], {}, None, labour
         try:
-            outcome = coord.retrieve(route_decision, query, country=trace.detected_country)
+            retrieve = coord.retrieve
+            kwargs = {"country": trace.detected_country}
+            if labour_lane:
+                signature = inspect.signature(retrieve)
+                try:
+                    signature.bind(route_decision, query, **kwargs, market=market, register=register)
+                except TypeError:
+                    signature.bind(route_decision, query, **kwargs)
+                else:
+                    kwargs.update(market=market, register=register)
+                # Signature binding alone selects the protocol. Never replay a failed call.
+                request = _LabourRequest(route_decision.lane, query, trace.detected_country, market, register)
+                with request.bind():
+                    outcome = retrieve(route_decision, query, **kwargs)
+                scope = getattr(outcome, "_labour_scope", None)
+                evidence = outcome.evidence
+                if restricted:
+                    evidence = []
+                    trace.resolved_occupation = labour.phrase
+                elif request.outcome is not outcome:
+                    # An old adapter can supply market-wide rows, but a scope
+                    # or resolution from another call cannot witness this one.
+                    if scope or outcome.resolved:
+                        trace.structured_incomplete = True
+                        return [], [], {}, None, labour
+                    if ("market" not in kwargs and evidence
+                            and all(e.retrieval_lane == constants.LANE_COMPENSATION for e in evidence)):
+                        labour = replace(labour, overview=bool(re.search(r"\brole(?: in .+)?[?.!]*$", query, re.I)))
+                    elif market != trace.detected_country or labour.phrase:
+                        trace.structured_incomplete = True
+                        return [], [], {}, None, labour
+                    evidence = labour.adapter_rows(evidence, trace.detected_country, register, market)
+                else:
+                    evidence = request.final_rows(evidence)
+                    if request.scope is not None:
+                        labour = request.scope
+                    elif (isinstance(coord, StructuredRetrievalCoordinator) and coord._origins is None
+                          and coord._injected_manifest and not register.enforced and register.empty):
+                        labour = None  # native unledgered sample store
+            else:
+                outcome = retrieve(route_decision, query, **kwargs)
+                evidence = outcome.evidence
         except Exception as exc:  # noqa: BLE001 - structured retrieval never crashes
             trace.structured_incomplete = True
             trace.notes.append(f"Structured retrieval error: {type(exc).__name__}")
-            return [], [], {}, None
+            return [], [], {}, None, labour
 
         # Older coordinator adapters supply only the evidence/notes protocol.
-        trace.structured_incomplete = bool(getattr(outcome, "insufficient", False))
+        trace.structured_incomplete = bool(getattr(outcome, "insufficient", False)) or len(evidence) != len(outcome.evidence)
         trace.missing_facets = list(getattr(outcome, "missing_facets", ()))
         withheld = getattr(outcome, "withheld_values", 0)
         trace.excluded_chunks += withheld
@@ -1227,23 +1352,26 @@ class CareerIntelligenceService:
         trace.sources_considered = list(outcome.sources_considered)
         trace.source_precedence = list(outcome.source_precedence)
         trace.structured_queries = list(outcome.structured_queries)
-        trace.structured_record_count = len(outcome.evidence)
+        trace.structured_record_count = len(evidence)
         trace.coverage_notes = list(outcome.notes)
         clarify = None
         if outcome.resolved:
             trace.resolved_occupation = outcome.resolved.phrase
             candidates = outcome.resolved.candidates
+            if restricted and not outcome.clarify:
+                trace.resolved_occupation = labour.phrase
+                candidates = []
             if outcome.clarify:
                 # Resolver diagnostics can contain the raw titles. Neither those notes nor
                 # an instance-level message should feed a different request or market.
                 trace.coverage_notes = ["Occupation is ambiguous; clarification required."]
-                candidates = self._clarification_choices(coord, candidates, register, market)
+                candidates = self._clarification_choices(coord, candidates, register, market, labour=labour_lane)
                 names = ", ".join(c.title for c in candidates[:4])
                 options = f" ({names})" if names else ""
                 clarify = f"Your question could refer to more than one occupation{options}. Which one did you mean?"
             trace.occupation_candidates = [c.title for c in candidates]
             trace.occupation_candidate_codes = [getattr(c, "occupation_code", "") for c in candidates]
-        return outcome.evidence, list(trace.coverage_notes), getattr(outcome, "role_values", {}), clarify
+        return evidence, list(trace.coverage_notes), getattr(outcome, "role_values", {}), clarify, labour
 
     # Which evidence types belong to which synthesis section.
     _SECTION_OF = {

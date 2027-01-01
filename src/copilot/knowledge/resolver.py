@@ -11,11 +11,13 @@ user to clarify.
 from __future__ import annotations
 
 import re
+from dataclasses import dataclass
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, PrivateAttr
 
 from src.copilot.knowledge.countries import COUNTRY_NAMES, fold
-from src.copilot.knowledge.router import RetrievalLane, route_question, source_priority
+from src.copilot.knowledge.evidence_integrity import looks_like_occupation_title
+from src.copilot.knowledge.router import RetrievalLane, RouteDecision, route_question, source_priority
 from src.locales import LANGUAGE_NAMES
 
 __all__ = [
@@ -55,6 +57,17 @@ _SENIORITY = re.compile(
 # not leave a dangling "n".
 _ART = r"(?:(?:an?|the)\s+)?"
 
+# Keep evidence of an explicit subject even when its full specialization
+# exceeds the generic title heuristic. Use the same predicates for capture
+# and for deciding whether a residual phrase can accept market totals.
+_LABOUR_STATE = r"in (?:(?:high|strong) )?(?:shortage|demand)"
+_SHORTAGE = r"faces? (?:a )?shortages?"
+_SUBJECT = re.compile(rf"\b(?:is|are)\s+{_ART}(.+?)\s+(?:{_LABOUR_STATE}|expected to|forecast)\b", re.I)
+_LABOUR_NOUN = re.compile(
+    rf"(?:(?:is|are)(?: there)? )?{_ART}(.+) (?:demand|shortages?)\b(.*)", re.I,
+)
+_LABOUR_TAIL = re.compile(r"(?: (?:growing|rising|increasing|falling|declining))?(?: (?:in|across) (.+))?", re.I)
+
 # Question scaffolding to remove when extracting the occupation phrase.
 _PATTERNS = [
     re.compile(rf"what (?:does|do) {_ART}(.+?)\s+(?:do|earn|need|require|make)\b", re.I),
@@ -64,7 +77,8 @@ _PATTERNS = [
     re.compile(rf"(?:salary|pay|wage|compensation|earnings?) (?:for|of)\s+{_ART}(.+?)[\?\.]?$", re.I),
     re.compile(rf"(?:how much (?:does|do))\s+{_ART}(.+?)\s+(?:earn|make|get paid)", re.I),
     re.compile(rf"(?:what is|what's) {_ART}(.+?)\s+(?:salary|pay)", re.I),
-    re.compile(rf"(?:is|are)\s+{_ART}(.+?)\s+(?:in shortage|expected to|forecast)", re.I),
+    _SUBJECT,
+    re.compile(rf"\b(?:do|does|will)\s+{_ART}(.+?)\s+{_SHORTAGE}\b", re.I),
     re.compile(rf"shortage of\s+{_ART}(.+?)[\?\.]?$", re.I),
     re.compile(rf"demand for\s+{_ART}(.+?)(?:\s+(?:expected|is|are|grow)\b|[\?\.]?$)", re.I),
     re.compile(rf"(?:openings?|vacancies|demand|shortage|forecast|outlook)\b.*?\bfor\s+{_ART}(.+?)[\?\.]?$", re.I),
@@ -76,7 +90,7 @@ _PATTERNS = [
 
 # "in" may belong to a title. Only a complete market suffix licenses
 # removing it. Reuse the country vocabulary and case-sensitive US/EU rule.
-_MARKETS = frozenset(fold(name).rstrip(".") for names in COUNTRY_NAMES.values() for name in names)
+_MARKETS = {fold(name).rstrip("."): code for code, names in COUNTRY_NAMES.items() for name in names}
 # The country detector also accepts languages, demonyms, sectors and source
 # names. These can qualify an occupation and cannot by themselves prove that
 # the customer meant a place. Keep the existing pay-only lookup vocabulary.
@@ -116,6 +130,7 @@ class ResolvedOccupation(BaseModel):
     phrase: str = ""
     candidates: list[OccupationCandidate] = Field(default_factory=list)
     ambiguous: bool = False
+    _inferred_group: bool = PrivateAttr(default=False)
 
     @property
     def best(self) -> OccupationCandidate | None:
@@ -136,20 +151,24 @@ def _capture(query: str) -> str:
             phrase = _LEADIN.sub("", m.group(1).strip())
             if phrase:
                 return phrase
+    subject = _noun_subject(q)
+    if subject:
+        return subject
     q = re.sub(r"^(what|which|how|tell me about|describe|explain)\b.*?\b(a|an|the)\b", "", q, flags=re.I)
     return _LEADIN.sub("", q).strip().rstrip("?!")
 
 
-def _market_clause(text: str, *, pay_only: bool) -> bool:
-    """Consume only a complete named market or a pair of named markets."""
+def _market_codes(text: str, *, pay_only: bool = False) -> tuple[str, ...] | None:
+    """Resolve a complete place or pair of places, never a substring of a title."""
+    codes = []
     for location in re.split(r"\s+(?:and|&)\s+", text, maxsplit=1, flags=re.I):
         name = re.sub(r"^(?:the|den|der)\s+", "", location, flags=re.I)
         key = fold(name).rstrip(".")
-        if name not in {"US", "EU"} and key not in _MARKETS:
-            return False
-        if key in _NON_PLACE_HINTS and not pay_only:
-            return False
-    return True
+        code = name if name in {"US", "EU"} else _MARKETS.get(key)
+        if not code or (key in _NON_PLACE_HINTS and not pay_only):
+            return None
+        codes.append(code)
+    return tuple(codes)
 
 
 def _context_forms(text: str, *, pay_only: bool = False) -> tuple[str, ...]:
@@ -158,7 +177,7 @@ def _context_forms(text: str, *, pay_only: bool = False) -> tuple[str, ...]:
     market = _IN_MARKET.fullmatch(text)
     if not market:
         return literal, _clean(_CONTINUATION.sub("", _TRAILING.sub("", text)))
-    if _market_clause(market[2], pay_only=pay_only):
+    if _market_codes(market[2], pay_only=pay_only):
         return literal, _clean(_CONTINUATION.sub("", market[1]))
 
     # A predicate or facet may follow the market. Try the complete title
@@ -169,15 +188,296 @@ def _context_forms(text: str, *, pay_only: bool = False) -> tuple[str, ...]:
         if not (_CONTINUATION.fullmatch(" " + suffix) or _FACET_CLAUSE.fullmatch(suffix)):
             continue
         location = " ".join(words[:split])
-        if _market_clause(location, pay_only=pay_only):
+        if _market_codes(location, pay_only=pay_only):
             return literal, _clean(f"{market[1]} in {location}"), _clean(market[1])
     return literal, _clean(_CONTINUATION.sub("", text))
 
 
+def _demand_forms(subject: str) -> tuple[str, ...]:
+    # Preserve the literal title first. Remove a complete, validated place
+    # or keep the entire suffix, never leave a dangling "across the".
+    across = re.fullmatch(r"(.+) across (.+)", subject, re.I)
+    if across:
+        literal = _clean(subject)
+        return (literal, _clean(across[1])) if _market_codes(across[2]) else (literal,)
+    return _context_forms(subject)
+
+
+def _query_forms(query: str, *, pay_only: bool) -> tuple[str, ...]:
+    demand = occupational_demand(query)
+    if demand and demand.subject:
+        return _demand_forms(demand.subject)
+    return _context_forms(_capture(query), pay_only=pay_only)
+
+
+_PROJECTION = r"(?:expected|predicted|projected|forecast)"
+_QUANTITY = r"(?:annual|total|overall)"
+_OPENINGS = rf"(?:(?:{_QUANTITY}|{_PROJECTION}) ){{0,2}}(?:job )?openings"
+_MARKET = r"(?:labou?r|jobs?) market"
+_OUTLOOK = r"(?:forecast|outlook)"
+_TREND = rf"(?:jobs?|employment|{_MARKET}) {_OUTLOOK}"
+
+
+def _aggregate_markets(text: str, subject: str) -> tuple[str, ...] | None:
+    """An empty tuple means a general subject without a place. None means no match."""
+    # Try the entire subject first so 'Job' and 'Annual' cannot become places.
+    core = rf"(?:{subject})(?: (?:in|for|across) (.+))?"
+    match = re.fullmatch(core, text, re.I) or re.fullmatch(rf"(.+?) {core}", text, re.I)
+    if not match:
+        return None
+    places = []
+    for qualifier in match.groups():
+        if qualifier:
+            codes = _market_codes(qualifier)
+            if not codes:
+                return None
+            places.extend(codes)
+    return tuple(places)
+
+
+def _aggregate_labour_question(query: str) -> bool:
+    """Only a complete aggregate request can clear an occupational target."""
+    text = " ".join((query or "").split()).rstrip(" ?.!").replace("’", "'")
+    front = re.fullmatch(r"(?:in|for|across) (.+?),? (how many .+)", text, re.I)
+    if front:
+        if not _market_codes(front[1]):
+            return False
+        text = front[2]
+    text = re.sub(r"^(?:what (?:is|are)|what's) (?:the )?", "", text, flags=re.I)
+    openings = re.sub(r"^how many ", "", text, flags=re.I)
+    # A place may precede or follow the predicate. In either order the
+    # entire remaining subject and every place must be accounted for.
+    predicate = rf" are (?:there|{_PROJECTION})"
+    if _aggregate_markets(openings, rf"{_OPENINGS}(?:{predicate})?") is not None:
+        return True
+    final = re.fullmatch(rf"(.+){predicate}", openings, re.I)
+    if final and _aggregate_markets(final[1], _OPENINGS) is not None:
+        return True
+    lead = re.fullmatch(rf"{_OUTLOOK} for (?:the )?(.+)", text, re.I)
+    if lead:
+        return _aggregate_markets(lead[1], rf"{_MARKET}|jobs") is not None
+    return _aggregate_markets(text, _TREND) is not None
+
+
+def _noun_subject(query: str) -> str:
+    """Keep the entire modifier of a labour noun, e.g. 'a school nurse shortage'."""
+    match = _LABOUR_NOUN.fullmatch(" ".join(query.split()).rstrip(" ?!."))
+    if not match or re.search(r"\b(?:in(?: high| strong)?|faces?(?: a)?)$", match[1], re.I):
+        return ""
+    # An unrecognized suffix cannot justify looking up a shorter role.
+    tail = _LABOUR_TAIL.fullmatch(match[2])
+    return match[1] if tail and (not tail[1] or _market_codes(tail[1])) else query
+
+
+@dataclass(frozen=True)
+class _Demand:
+    subject: str
+    lane: str
+    # Current and time-bounded claims need evidence for that period.
+    # An unparsed qualification must not silently broaden the request.
+    restricted: bool = False
+
+
+_DEMAND = re.compile(
+    rf"(?:(?:what|which|is|are|will) )?{_ART}(.+?) "
+    r"(?:(?:is |are )?(?:expected to be |forecast to be )?|(?:will )?be )"
+    r"(?:most )?(?:(currently|now|right now) )?in (short supply|shortage|(?:high |strong )?demand)\b(.*)", re.I,
+)
+_WHEN = r"(?:right now|now|currently|today|at the moment|(?:in the )?next (?:few years|year))"
+_PERIOD = re.compile(rf" {_WHEN}\b", re.I)
+_FRONT = re.compile(rf"((?:{_WHEN}|in|across)\b[^,]*?)(?:, | (?=is |are |will |which |what |how ))", re.I)
+_DEMAND_TIME = re.compile(rf"(?<!\S)(?:{_WHEN}|current|short[- ]term)(?!\S)", re.I)
+_DEMAND_FIRST = re.compile(
+    rf"(?:(?:is(?: there)?|will(?: there be)?|how (?:is|will)|what is) )?{_ART}"
+    r"(?:(.+?) )?demand\b(.*?) for (.+)", re.I,
+)
+_SKILL_ROLE = re.compile(
+    rf" (?:for|of|among|within|in|(?:if I work |to work )?as|when applying for) "
+    rf"{_ART}(.+)", re.I,
+)
+
+
+def _skill_topic(subject: str) -> bool:
+    topic = subject.casefold()
+    return (topic in {"", "technical", "soft", "hard", "core", "machine learning", "deep learning", "artificial intelligence"}
+            or (topic.isalpha() and looks_like_occupation_title(topic, allow_topic_single=True)
+                and not looks_like_occupation_title(topic)))
+
+
+def _general_demand_topic(topic: str) -> bool:
+    # Only a shared skills head allows coordination. Both topics must be
+    # independently general, with no residual role or unsupported qualifier.
+    skills = re.fullmatch(r"(.+) skills?", topic, re.I)
+    if not skills:
+        return _skill_topic(topic)
+    parts = re.split(r" (?:and|or) ", skills[1], maxsplit=1, flags=re.I)
+    return all(_skill_topic(part) for part in parts)
+
+
+def _temporal_lane(period: str) -> str:
+    return (RetrievalLane.SHORT_TERM_OUTLOOK if re.search(r"\b(?:next|short)\b", period, re.I)
+            else RetrievalLane.CURRENT_VACANCY)
+
+
+def _qualification_period(text: str) -> str | None:
+    """Return the period, an empty string for a market alone, or None for unknown wording."""
+    if re.fullmatch(_WHEN, text, re.I):
+        return text
+    # Accept a period on either side of one whole, recognized place.
+    place = re.fullmatch(rf"(?:({_WHEN}) )?(?:in|across) (.+?)(?: ({_WHEN}))?", text, re.I)
+    if not place or (place[1] and place[3]) or not _market_codes(place[2]):
+        return None
+    return place[1] or place[3] or ""
+
+
+def _demand_qualification(text: str) -> tuple[str, bool]:
+    """Keep an unsupported modifier restrictive. A time cue can only select a lane."""
+    period = _qualification_period(text)
+    if period is not None:
+        return period, False
+    hint = _DEMAND_TIME.search(text)
+    return (hint[0] if hint else ""), True
+
+
+def _temporal_demand(text: str, leading_period: str, unverified_front: bool) -> _Demand | None:
+    """A general time-based route still needs a role and labour-purpose check."""
+    match = _DEMAND_FIRST.fullmatch(text)
+    if not match:
+        return None
+    modifiers, gap = match[1] or "", match[2].strip()
+    # Commas around a place or period delimit a qualifier, not a list of
+    # facets. Validate the entire enclosed phrase just like an unpunctuated gap.
+    parenthetical = re.fullmatch(rf",\s*((?:in|across|{_WHEN})\b[^,]*),", gap, re.I)
+    if parenthetical:
+        gap = parenthetical[1].strip()
+    # A coordinated facet ("demand and salary for ...") isn't a qualifier.
+    if re.match(r"(?:and|or)\b|[,&/]", gap, re.I) or re.search(r"\b(?:and|or)$|[,&/]$", modifiers, re.I):
+        return None
+    between, unverified = _demand_qualification(gap) if gap else ("", False)
+    period = _PERIOD.search(match[3]) or _DEMAND_TIME.search(modifiers)
+    when = period[0] if period else between or leading_period
+    if not (when or unverified or unverified_front):
+        return None
+    # Keep arbitrary lead-in text outside the demand predicate. In an
+    # explicit question, an unknown premodifier cannot authorize a fact.
+    place = re.sub(r"(?<!\S)(?:high|strong|low)(?!\S)", "", _DEMAND_TIME.sub("", modifiers), flags=re.I)
+    market = " ".join(place.split())
+    if market and not _market_codes(market) and match.start(1) == 0:
+        return None
+    target = _PERIOD.sub("", match[3])
+    target = re.sub(r" (?:high|strong|low|grow|rise|increase|decline|growing|rising|increasing|declining)"
+                    r"(?=$| (?:in|across) )", "", target, flags=re.I)
+    target = re.sub(r"^(?:an?|the) ", "", target, flags=re.I)
+    topic = _demand_forms(target)[-1]
+    general = re.fullmatch(rf"{_MARKET}|jobs|workers|skills", topic, re.I)
+    if general or (topic and _general_demand_topic(topic)):
+        return None
+    lane = _temporal_lane(when) if when else route_question(text).lane
+    return _Demand(target, lane, restricted=True)
+
+
+def _skill_complement(suffix: str) -> str | None:
+    """Only a complete market modifier leaves a general skills question general."""
+    place = re.fullmatch(r" (?:in|across) (.+)", suffix, re.I)
+    if not suffix or (place and (_market_codes(place[1]) or _skill_topic(place[1]))):
+        return ""
+    # A leading market can itself contain spaces. Only consume a recognized
+    # location followed by a second, independent occupational complement.
+    if place:
+        followed = _SKILL_ROLE.search(place[1])
+        if followed and _market_codes(place[1][:followed.start()]):
+            suffix = followed[0]
+    match = _SKILL_ROLE.fullmatch(suffix)
+    if not match:
+        return None
+    # Strip grammatical wrappers, never a specialization inside the title.
+    role = re.sub(r" (?:profession|roles?|jobs?)(?=$| (?:in|across) )", "", match[1], flags=re.I)
+    if re.search(r"(?:^| )(?:in|across|among|within|for|as|an?|the)$", role, re.I):
+        return None
+    return role
+
+
+def occupational_demand(query: str) -> _Demand | None:
+    """Resolve the original request independently of translation and title keywords."""
+    text = " ".join((query or "").split()).rstrip(" ?!.")
+    # Keep the original query for country detection and source authorization.
+    leading_period = ""
+    unverified_front = False
+    for _ in range(2):  # A market and a period can occur in either order.
+        front = _FRONT.match(text)
+        if not front:
+            break
+        period, unverified = _demand_qualification(front[1])
+        unverified_front |= unverified
+        leading_period = period or leading_period
+        text = text[front.end():]
+    match = _DEMAND.fullmatch(text)
+    if not match:
+        return _temporal_demand(text, leading_period, unverified_front)
+    subject, present, predicate, suffix = match.groups()
+    period = _PERIOD.search(suffix)
+    when = period[0] if period else leading_period or present
+    suffix = _PERIOD.sub("", suffix)
+    lane = RetrievalLane.FORECAST if predicate.lower().endswith("demand") else RetrievalLane.SHORTAGE
+    if when:
+        lane = _temporal_lane(when)
+    skills = re.fullmatch(r"(?:(.+) )?skills?", subject, re.I)
+    if skills:
+        subject = skills[1] or ""
+        if re.search(r"(?:\b(?:and|or)|[,&/])$", subject, re.I):
+            return None  # mixed request, e.g. "salary and skills"
+        following = _skill_complement(suffix)
+        topic = _skill_topic(subject)
+        if following is None or (following and not topic):
+            # Neither a partial role nor two competing titles justify a broader search.
+            return _Demand(text, lane, restricted=True)
+        if following:
+            subject, suffix = following, ""
+        elif topic:
+            return _Demand("", RetrievalLane.FORECAST)
+    tail = _LABOUR_TAIL.fullmatch(suffix)
+    complete = tail and (not tail[1] or _market_codes(tail[1]))
+    return _Demand(subject, lane, bool(when) or unverified_front or not complete)
+
+
+def occupational_route(query: str) -> RouteDecision:
+    demand = occupational_demand(query)
+    if demand and demand.subject:
+        return RouteDecision(demand.lane, "occupational labour predicate")
+    return route_question(query)
+
+
+def has_labour_target(query: str, phrase: str) -> bool:
+    """For a non-aggregate request, recognize targets before or after the predicate."""
+    demand = occupational_demand(query)
+    if demand is not None:
+        return bool(demand.subject)
+    if looks_like_occupation_title(phrase):
+        return True
+    if re.search(r"\b(?:openings?|vacancies|forecast|outlook)\b", query, re.I):
+        return True
+    if not re.search(r"\b(?:demand|shortages?)\b", query, re.I):
+        return False
+    if _noun_subject(query) or _SUBJECT.search(query) or re.search(r"\b(?:demand|shortages?)\b.*?\b(?:for|of)\s+", query, re.I):
+        return True
+    # A role-first fragment supplies its subject directly. A question
+    # asking which skills are in demand supplies no occupational subject.
+    fragment = re.match(rf"(.+?)\s+(?:{_LABOUR_STATE}|{_SHORTAGE})\b", query.strip(), re.I)
+    return bool(fragment and not re.match(r"(?:what|which|how|when|where|why|who)\b", fragment[1], re.I))
+
+
+def labour_title_markets(title: str) -> tuple[str, ...] | None:
+    """Keep geographic qualifiers for comparison with the request and document tags."""
+    subject = rf"{_OPENINGS}|(?:{_QUANTITY} )?(?:{_TREND}|{_MARKET}(?: trends)?|earnings|employment|unemployment)"
+    return _aggregate_markets(" ".join(title.split()), subject)
+
+
 def extract_occupation_phrase(query: str) -> str:
     """Best-effort occupation phrase from a natural-language question."""
-    pay_only = route_question(query).lane == RetrievalLane.COMPENSATION
-    return _context_forms(_capture(query), pay_only=pay_only)[-1]
+    if _aggregate_labour_question(query):
+        return ""
+    pay_only = occupational_route(query).lane == RetrievalLane.COMPENSATION
+    return _query_forms(query, pay_only=pay_only)[-1]
 
 
 def title_variants(phrase: str, *, for_role: bool = False) -> list[str]:
@@ -334,8 +634,60 @@ def _scaffolded_candidates(query: str):
             yield cand
 
 
+def _source_root(source_id: str) -> str:
+    """Source editions share the same root for identity and corroboration."""
+    return source_id.partition(":")[0].strip().casefold()
+
+
+def _complete_identity(row: dict) -> bool:
+    return all(isinstance(row.get(k), str) and row[k].strip()
+               for k in ("source_id", "occupation_code", "title")) and bool(_source_root(row["source_id"]))
+
+
+def _corroborated(roots: set[str]) -> bool:
+    """Two catalogues from a single registered publisher are not independent."""
+    if len(roots) < 2:
+        return False
+    from src.copilot.knowledge.manifest import load_manifest
+
+    try:
+        publishers = {entry.source_id.casefold(): entry.publisher.strip().casefold() for entry in load_manifest()}
+    except (OSError, ValueError):
+        return False
+    return len({publishers[key] for key in roots if publishers.get(key)}) > 1
+
+
+# Only infer roles from simple modified or coordinated titles. Delimited
+# lists, exclusions and complements can name a different occupation or the
+# object of the work. Literal titles and registered aliases take precedence.
+_SIMPLE_TITLE = re.compile(r"\w+(?:[-' ]\w+)*")
+_RELATION = re.compile(
+    r"\b(?:except(?:ing)?|excl(?:uding)?|other than|not|non|without|"
+    r"including|of|for|to|by|with|in|on|under|supporting|supervising|assisting|(?:helpers?|supervisors?)(?= ))\b"
+)
+
+
+def _group_member(title: str, role: str) -> bool:
+    if not _SIMPLE_TITLE.fullmatch(title) or _RELATION.search(title):
+        return False
+    if role.endswith(" professional"):
+        # An explicit field asks for several roles, each with a single head.
+        return title.rpartition(" ")[0] == role.removesuffix(" professional")
+    if " " not in role:
+        # A bare role can head simple titles such as "Data Analyst". Don't
+        # infer that a trailing topic or a longer list names a profession.
+        modifier, _, head = title.partition(" ")
+        return head == role and modifier.isalpha() and looks_like_occupation_title(role)
+    return title.endswith(" " + role)
+
+
 def resolve_occupation(repo, query: str, *, country: str | None = None,
                        limit: int = 5) -> ResolvedOccupation:
+    return _resolve_occupation(repo, query, country=country, limit=limit)
+
+
+def _resolve_occupation(repo, query: str, *, country: str | None, limit: int = 5,
+                        sample_catalogues: frozenset[str] = frozenset()) -> ResolvedOccupation:
     """Resolve an occupation from ``query`` using the role repository.
 
     Match the requested canonical title before expanding aliases or dropping
@@ -354,12 +706,14 @@ def resolve_occupation(repo, query: str, *, country: str | None = None,
        ("Senior Product Manager typical responsibilities …"), scan the leading
        windows.
 
-    Stages 2 and 3 keep only close (exact/prefix) title matches, so noise never
-    invents a role; genuinely different occupations still surface as ambiguous and
-    the caller then reports insufficient rather than guessing.
+    A shortened window needs a recognized request or context boundary.
+    A family of distinct titles can prompt clarification, never select a role.
     """
-    pay_only = route_question(query).lane == RetrievalLane.COMPENSATION
-    forms = _context_forms(_capture(query), pay_only=pay_only)
+    if _aggregate_labour_question(query):
+        return ResolvedOccupation(phrase="")
+    lane = occupational_route(query).lane
+    pay_only = lane == RetrievalLane.COMPENSATION
+    forms = _query_forms(query, pay_only=pay_only)
     phrase = forms[-1]
     if repo is None:
         return ResolvedOccupation(phrase=phrase)
@@ -373,10 +727,10 @@ def resolve_occupation(repo, query: str, *, country: str | None = None,
     seen: dict[tuple[str, str], OccupationCandidate] = {}
     search_limit = max(20, limit * 4)
     truncated = False
-    alias_conflict = False
+    inferred_group = False
 
-    def _exact(name: str) -> bool:
-        nonlocal truncated, alias_conflict
+    def _exact(name: str, *, canonical_only: bool = False) -> bool:
+        nonlocal truncated
         # Probe both directions of the same conservative terminal-s rule.
         singular = _singular(name)
         plural = singular + "s"
@@ -384,13 +738,12 @@ def resolve_occupation(repo, query: str, *, country: str | None = None,
         rows = repo.search(singular, exact_alternate=alternate, limit=_IDENTITY_LIMIT + 1)
         if not rows:
             return False
-        if len(rows) > _IDENTITY_LIMIT:
+        if len(rows) > _IDENTITY_LIMIT or not all(_complete_identity(row) for row in rows):
+            # Do not let an incomplete literal promote an alias or fallback.
             truncated = True
             return True
-        # A declared alias can be embedded in the title. Market precedence
-        # ranks corroborating sources, never two different meanings of an alias.
-        if not same_occupation_title(rows[0]["title"], name):
-            alias_conflict |= any(not same_occupation_title(r["title"], rows[0]["title"]) for r in rows[1:])
+        if canonical_only and not same_occupation_title(rows[0]["title"], name):
+            return False
         for row in rows:
             sid = row["source_id"]
             exact = row["title"].strip().casefold() == name
@@ -399,35 +752,37 @@ def resolve_occupation(repo, query: str, *, country: str | None = None,
             )
         return True
 
-    def _collect(variant: str, min_match: float, matches: dict) -> None:
-        nonlocal truncated
-        # A partial page of unordered substring matches cannot prove a
-        # unique identity. Bound the work and abstain if a code could be hidden.
-        rows = repo.search(variant, limit=search_limit + 1)
+    def _collect_group(name: str) -> None:
+        """Match whole occupational groups without inferring an individual role."""
+        nonlocal truncated, inferred_group
+        role = _singular(_SENIORITY.sub("", name).casefold())
+        plural_labour = (
+            lane in {RetrievalLane.OPENINGS, RetrievalLane.FORECAST, RetrievalLane.SHORTAGE}
+            and name == phrase and name.isalpha() and role != name.casefold()
+        )
+        rows = repo.search(role.removesuffix(" professional"), limit=search_limit + 1)
         if len(rows) > search_limit:
             truncated = True
             return
+        matches = {}
+        titles = set()
         for row in rows:
-            title = row.get("title", "")
-            sid = row.get("source_id", "")
-            key = (sid, row.get("occupation_code", ""))
-            tl = title.lower()
-            # Simple lexical closeness: exact > startswith > contains.
-            if tl == variant:
-                match = 3.0
-            elif tl.startswith(variant) or variant.startswith(tl):
-                match = 2.0
-            else:
-                match = 1.0
-            if match < min_match:
+            if not _complete_identity(row):
                 continue
-            score = match - _src_rank(sid) * 0.1
-            if key in matches and matches[key].score >= score:
+            title = _singular(row["title"].strip().casefold())
+            if not _group_member(title, role):
                 continue
-            matches[key] = OccupationCandidate(
-                occupation_code=key[1],
-                title=title, source_id=sid, score=score,
-            )
+            sid = row["source_id"]
+            matches[sid, row["occupation_code"]] = OccupationCandidate(**row, score=1.0 - _src_rank(sid) * 0.1)
+            titles.add(title)
+        # A plural can infer a shared title only with independent publishers.
+        # Explicit sample catalogues exercise the same matching logic offline
+        # without registering synthetic sources or authorizing factual use.
+        roots = {_source_root(sid) for sid, _ in matches}
+        sample = len(roots) >= 2 and roots <= sample_catalogues
+        if len(titles) > 1 or (plural_labour and (sample or _corroborated(roots))):
+            inferred_group = True
+            seen.update(matches)
 
     def _literal_before_context(forms: tuple[str, ...]) -> bool:
         """A known complete name wins even if its ending resembles a market."""
@@ -461,15 +816,23 @@ def resolve_occupation(repo, query: str, *, country: str | None = None,
                 return True
         return False
 
-    def _lookup(text: str, min_match: float = 1.0) -> None:
-        # A retained "in ..." can be a specialization. A substring of a
-        # longer alias cannot establish that the generic title applies.
+    def _lookup(text: str) -> None:
+        nonlocal phrase
         if _identity(text) or (not pay_only and _IN_MARKET.fullmatch(text)):
             return
-        matches = {}
-        for variant in _normalise(text):
-            _collect(variant, min_match, matches)
-        seen.update(matches)
+        # Built-in expansions can identify a canonical title, not a partial
+        # match or a second alias. Keep the customer's wording for retrieval.
+        for name in _identity_names(text):
+            alias = _ALIASES.get(_SENIORITY.sub("", name).casefold())
+            if alias and _exact(alias, canonical_only=True):
+                phrase = name
+                return
+        for name in _identity_names(text):
+            before = len(seen)
+            _collect_group(name)
+            if len(seen) > before or truncated:
+                phrase = name
+                return
 
     def _collect_leading(text: str, *, keyword: bool = False) -> None:
         """Collect close matches from ``text``'s leading windows, longest first,
@@ -489,12 +852,11 @@ def resolve_occupation(repo, query: str, *, country: str | None = None,
                 # the role ("in software"). Unknown title extensions cannot.
                 subject = re.fullmatch(r"in (\w+)", tail, re.I)
                 context = subject and route_question(subject[1]).lane == RetrievalLane.STRUCTURED_ROLE
-                # Only a known clause can follow a shortened scaffolded
-                # title. An unmatched explicit title may still clarify.
-                if keyword or not (unmatched_title or context or _TRAILING.fullmatch(" " + tail)):
+                # Failing to find a title never licenses dropping a qualifier.
+                if keyword or not (context or _TRAILING.fullmatch(" " + tail)):
                     continue
             before = len(seen)
-            _lookup(window, min_match=2.0)
+            _lookup(window)
             if truncated or len(seen) > before:
                 if not truncated and phrase == cleaned:
                     phrase = window
@@ -505,7 +867,7 @@ def resolve_occupation(repo, query: str, *, country: str | None = None,
     if phrase and not _literal_before_context(forms):
         _lookup(phrase)
 
-    unmatched_title = phrase if not seen and any(p.search(query) for p in _PATTERNS) else ""
+    unmatched_title = phrase if not seen and (_noun_subject(query) or any(p.search(query) for p in _PATTERNS)) else ""
 
     # Stage 2: scaffold-anchored, position-agnostic. Each candidate begins with the
     # role (the connective + article are the anchor); every candidate is tried so
@@ -525,19 +887,16 @@ def resolve_occupation(repo, query: str, *, country: str | None = None,
     # codes in one taxonomy the customer means. A unique alias can resolve it.
     identities = set()
     for candidate in ranked:
-        if not same_occupation_title(candidate.title, ranked[0].title):
-            continue
-        label = (candidate.source_id, _singular(candidate.title.strip().casefold()))
+        label = (_source_root(candidate.source_id), _singular(candidate.title.strip().casefold()))
         if label in identities:
             return ResolvedOccupation(phrase=phrase)
         identities.add(label)
-    ambiguous = alias_conflict or any(
-        not same_occupation_title(c.title, ranked[0].title) and ranked[0].score - c.score < 0.25
-        for c in ranked[1:]
-    )
+    # Market priority orders choices. It cannot resolve different meanings.
+    ambiguous = any(not same_occupation_title(c.title, ranked[0].title) for c in ranked[1:])
     candidates = ranked[:limit]
-    # Shortened windows can warrant a clarification, but cannot establish
-    # a single occupation when the complete, explicitly named title was unknown.
+    # A fallback must not establish a single role for an unknown explicit title.
     if unmatched_title and not ambiguous:
         return ResolvedOccupation(phrase=unmatched_title)
-    return ResolvedOccupation(phrase=phrase, candidates=candidates, ambiguous=ambiguous)
+    resolved = ResolvedOccupation(phrase=phrase, candidates=candidates, ambiguous=ambiguous)
+    resolved._inferred_group = inferred_group
+    return resolved
