@@ -1,4 +1,5 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { renderToString } from "react-dom/server";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -123,6 +124,133 @@ describe("RouteGuard", () => {
 });
 
 describe("SignInForm", () => {
+  it("does not server-render editable fields or a native submission target", () => {
+    const root = document.createElement("div");
+    root.innerHTML = renderToString(<AuthProvider><SignInForm /></AuthProvider>);
+    expect(root.querySelector("form, input, button[type=submit]")).toBeNull();
+    expect(root.querySelector('[role="status"]')).not.toBeNull();
+  });
+
+  it("focuses the first invalid field without attempting authentication", async () => {
+    me.mockRejectedValue(unauthorized());
+    login.mockRejectedValue(unauthorized());
+    render(<AuthProvider><SignInForm /></AuthProvider>);
+    const button = screen.getByRole("button", { name: "Sign in" });
+    const email = screen.getByLabelText("Email");
+    await userEvent.click(button);
+    expect(login).not.toHaveBeenCalled();
+    expect(email).toHaveFocus();
+    expect(screen.getByRole("alert")).toBeVisible();
+    await userEvent.type(email, SESSION_ACCOUNT.email);
+    await userEvent.click(button);
+    expect(screen.getByLabelText("Password")).toHaveFocus();
+    expect(login).not.toHaveBeenCalled();
+  });
+
+  it("uses live autofilled values across an independent identity update without input events", async () => {
+    let finish!: () => void;
+    me.mockReturnValueOnce(new Promise((_, reject) => { finish = () => reject(unauthorized()); }))
+      .mockResolvedValue(SESSION_ACCOUNT);
+    login.mockResolvedValue({});
+    render(<AuthProvider><SignInForm /></AuthProvider>);
+    const email = screen.getByLabelText<HTMLInputElement>("Email");
+    const password = screen.getByLabelText<HTMLInputElement>("Password");
+    expect(email).toHaveAttribute("autocomplete", "email");
+    expect(password).toHaveAttribute("autocomplete", "current-password");
+    const value = crypto.randomUUID();
+    email.value = SESSION_ACCOUNT.email;
+    password.value = value;
+    password.focus();
+    await act(async () => finish());
+    expect(password).toHaveFocus();
+    expect(email.value === SESSION_ACCOUNT.email && password.value === value).toBe(true);
+    await userEvent.keyboard("{Enter}");
+    await waitFor(() => expect(replace).toHaveBeenCalledTimes(1));
+    expect(login).toHaveBeenCalledTimes(1);
+    const sent = login.mock.calls[0][0];
+    expect(sent.email === SESSION_ACCOUNT.email && sent.password === value).toBe(true);
+  });
+
+  it("locks immediately through refresh and permits a deliberate retry only after refusal", async () => {
+    let refuse!: () => void;
+    let refresh!: () => void;
+    me.mockRejectedValueOnce(unauthorized()).mockReturnValueOnce(
+      new Promise((resolve) => { refresh = () => resolve(SESSION_ACCOUNT); }),
+    );
+    login.mockReturnValueOnce(new Promise((_, reject) => { refuse = () => reject(unauthorized()); }))
+      .mockResolvedValue({});
+    render(<AuthProvider><SignInForm /></AuthProvider>);
+    const password = screen.getByLabelText<HTMLInputElement>("Password");
+    const form = password.form!;
+    await userEvent.type(screen.getByLabelText("Email"), SESSION_ACCOUNT.email);
+    await userEvent.type(password, crypto.randomUUID());
+    act(() => { fireEvent.submit(form); fireEvent.submit(form); });
+    expect(login).toHaveBeenCalledTimes(1);
+    await act(async () => refuse());
+    expect(screen.getByRole("alert")).toBeVisible();
+    expect(password).toHaveFocus();
+    await userEvent.keyboard("{Enter}{Enter}");
+    expect(me).toHaveBeenCalledTimes(2);
+    fireEvent.submit(form);
+    expect(login).toHaveBeenCalledTimes(2);
+    expect(replace).not.toHaveBeenCalled();
+    await act(async () => refresh());
+    expect(replace).toHaveBeenCalledTimes(1);
+  });
+
+  for (const submit of ["Enter", "button"]) {
+    it.each([
+      ["ASCII", (id: string) => id],
+      ["plus-tagged", (id: string) => id + "+tag"],
+      ["Unicode", (id: string) => "é" + id],
+      ["quoted", (id: string) => `"${id}"`],
+    ] as const)(`submits a supported %s identifier unchanged by ${submit} through refusal and recovery`, async (_, local) => {
+      const address = local(crypto.randomUUID()) + "@example.invalid";
+      me.mockRejectedValueOnce(unauthorized()).mockResolvedValue({ ...SESSION_ACCOUNT, email: address });
+      login.mockRejectedValue(unauthorized());
+      render(<AuthProvider><SignInForm /></AuthProvider>);
+      const email = screen.getByLabelText<HTMLInputElement>("Email");
+      const password = screen.getByLabelText<HTMLInputElement>("Password");
+      const button = screen.getByRole("button", { name: "Sign in" });
+      await userEvent.type(email, address);
+      for (const attempt of [1, 2]) {
+        const value = crypto.randomUUID();
+        await userEvent.clear(password);
+        await userEvent.type(password, value);
+        expect(email.value === address && password.value === value).toBe(true);
+        if (submit === "Enter") await userEvent.keyboard("{Enter}");
+        else await userEvent.click(button);
+        expect(login.mock.calls.length).toBe(attempt);
+        const sent = login.mock.calls[attempt - 1][0];
+        expect(sent.email === address && sent.password === value).toBe(true);
+        if (attempt === 1) {
+          expect(await screen.findByRole("alert")).toBeVisible();
+          expect(button).toBeEnabled();
+          expect(replace).not.toHaveBeenCalled();
+          login.mockResolvedValue({});
+        }
+      }
+      await waitFor(() => expect(replace).toHaveBeenCalledTimes(1));
+    });
+  }
+
+  it("focuses only the missing field even when the browser disagrees with the identifier", async () => {
+    me.mockRejectedValue(unauthorized());
+    render(<AuthProvider><SignInForm /></AuthProvider>);
+    const email = screen.getByLabelText("Email");
+    const password = screen.getByLabelText("Password");
+    const button = screen.getByRole("button", { name: "Sign in" });
+    await userEvent.type(password, crypto.randomUUID());
+    await userEvent.click(button);
+    expect(email).toHaveFocus();
+    await userEvent.type(email, "é" + crypto.randomUUID() + "@example.invalid");
+    await userEvent.clear(password);
+    await userEvent.click(button);
+    expect(password).toHaveFocus();
+    expect(screen.getByRole("alert")).toBeVisible();
+    expect(login).not.toHaveBeenCalled();
+  });
+
   it("submits credentials and refreshes on success", async () => {
     me.mockResolvedValue(SESSION_ACCOUNT);
     login.mockResolvedValue({ message: "Signed in." });
