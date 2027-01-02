@@ -18,6 +18,7 @@ async function visit(page: Page, holds: Holds = {}, email = randomUUID() + "@exa
   const password = randomUUID(), refused = randomUUID();
   const scripts = gate(), discovery = gate(), login = gate();
   const scriptSeen = gate(), discoverySeen = gate(), loginSeen = gate();
+  const recoverySeen = gate();
   const matches: boolean[] = [];
   let signedIn = false, initialRead = true, opened = false, nativeSubmits = 0, posts = 0;
   if (!holds.scripts) scripts.release();
@@ -63,6 +64,7 @@ async function visit(page: Page, holds: Holds = {}, email = randomUUID() + "@exa
       const match = body.email === email && body.password === (refuse ? refused : password);
       matches.push(match);
       loginSeen.release();
+      if (matches.length === 2) recoverySeen.release();
       await login.wait;
       if (!match || refuse) {
         return route.fulfill({ status: 401, json: { error: { code: "invalid_credentials" } } });
@@ -77,8 +79,9 @@ async function visit(page: Page, holds: Holds = {}, email = randomUUID() + "@exa
   const user = page.getByLabel("Email", { exact: true });
   const secret = page.getByLabel("Password", { exact: true });
   const submit = page.getByRole("button", { name: /^Sign in$/ });
-  async function success(expected = 1) {
-    await loginSeen.wait;
+  async function success(expected: 1 | 2 = 1) {
+    // The first refusal has already resolved loginSeen before a deliberate retry.
+    await (expected === 2 ? recoverySeen : loginSeen).wait;
     expect(matches).toEqual(Array(expected).fill(true));
     await expect(page).toHaveURL(/\/account$/);
     await expect(page.getByRole("heading", { name: "Your account" })).toBeVisible();
